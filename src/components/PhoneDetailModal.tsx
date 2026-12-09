@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Box, CheckCircle2, MessageCircle, ShoppingBag, X } from 'lucide-react';
+import { Box, CheckCircle2, MessageCircle, ShoppingBag, Sparkles, X } from 'lucide-react';
 import { PhoneItem, StoreSettings } from '../types';
 import { PhoneImage } from './PhoneImage';
 
@@ -9,6 +9,7 @@ interface PhoneDetailModalProps {
   onAskPrice: (phone: PhoneItem, color: string) => void;
   onAddToBag: (phone: PhoneItem, color: string) => void;
   onInspect3D: (phone: PhoneItem) => void;
+  onBrowseLatest?: (phone: PhoneItem) => void;
   settings: StoreSettings;
 }
 
@@ -18,6 +19,7 @@ export function PhoneDetailModal({
   onAskPrice,
   onAddToBag,
   onInspect3D,
+  onBrowseLatest,
   settings,
 }: PhoneDetailModalProps) {
   const [selectedColor, setSelectedColor] = useState<string>('');
@@ -138,29 +140,44 @@ export function PhoneDetailModal({
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-white/10 flex flex-col sm:flex-row gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onAskPrice(phone, activeColor);
-              }}
-              className="flex-1 py-3 px-4 rounded-xl bg-[#D4AF37] text-[#061024] text-sm font-bold hover:bg-[#E5C158] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Ask Price on WhatsApp
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onAddToBag(phone, activeColor);
-                onClose();
-              }}
-              className="py-3 px-4 rounded-xl bg-[#0E2046] border border-[#D4AF37]/30 text-sm font-semibold text-white hover:bg-[#173066] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              <ShoppingBag className="w-4 h-4 text-[#D4AF37]" />
-              Add to Bag
-            </button>
+          <div className="mt-6 pt-4 border-t border-white/10 space-y-2.5">
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onAskPrice(phone, activeColor);
+                }}
+                className="flex-1 py-3 px-4 rounded-xl bg-[#D4AF37] text-[#061024] text-sm font-bold hover:bg-[#E5C158] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Ask Price on WhatsApp
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onAddToBag(phone, activeColor);
+                  onClose();
+                }}
+                className="py-3 px-4 rounded-xl bg-[#0E2046] border border-[#D4AF37]/30 text-sm font-semibold text-white hover:bg-[#173066] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                <ShoppingBag className="w-4 h-4 text-[#D4AF37]" />
+                Add to Bag
+              </button>
+            </div>
+            {onBrowseLatest && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onBrowseLatest(phone);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#061024] border border-[#D4AF37]/35 text-xs font-semibold text-[#F5D061] hover:bg-[#0E2046] transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Browse Latest {phone.brand} {phone.category} Models in Market
+              </button>
+            )}
           </div>
         </div>
       </div>

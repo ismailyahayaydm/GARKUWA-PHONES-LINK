@@ -82,3 +82,33 @@ export interface BagItem {
   selectedColor: string;
   quantity: number;
 }
+
+export interface GroundingSource {
+  title: string;
+  uri: string;
+}
+
+export interface MarketPhoneSummary {
+  name: string;
+  brand: PhoneBrand;
+  category: PhoneCategory;
+  releaseYear: string;
+  storage: string;
+  ram: string;
+  battery: string;
+  highlight: string;
+  accentHex: string;
+  model3dPreset: Model3DPreset;
+}
+
+export interface MarketPhoneGenerated extends MarketPhoneSummary {
+  display: string;
+  chipset: string;
+  camera: string;
+  colors: string[];
+  description: string;
+  highlights: string[];
+  imageUrl: string;
+  candidateCount?: number;
+  sources: GroundingSource[];
+}

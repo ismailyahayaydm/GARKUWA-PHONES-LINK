@@ -52,6 +52,7 @@ import {
 } from '../lib/whatsapp';
 import {
   CustomerInquiry,
+  MarketPhoneGenerated,
   Model3DPreset,
   PhoneBrand,
   PhoneCategory,
@@ -230,6 +231,7 @@ export function AdminPanel({
   const [model3dPreset, setModel3dPreset] = useState<Model3DPreset>('triple-cam');
   const [accentHex, setAccentHex] = useState('#1D4ED8');
   const [publishing, setPublishing] = useState(false);
+  const [autoFillingMarket, setAutoFillingMarket] = useState(false);
 
   // Promotions state
   const [promoTitle, setPromoTitle] = useState('');
@@ -502,6 +504,57 @@ export function AdminPanel({
     setModel3dPreset(p.model3dPreset);
     setAccentHex(p.accentHex || '#1D4ED8');
     setActiveTab('publish');
+  };
+
+  const handleAutoFillFromMarket = async () => {
+    const modelTrim = name.trim();
+    if (!modelTrim) {
+      setErrorNotice('Enter a phone model name first (e.g. Samsung Galaxy S25 Ultra or Tecno Camon 40).');
+      return;
+    }
+    setErrorNotice('');
+    setStatusNotice('');
+    setAutoFillingMarket(true);
+    try {
+      const res = await fetch('/api/market/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          modelName: modelTrim,
+          brand,
+          category,
+        }),
+      });
+      const data = (await res.json()) as { phone?: MarketPhoneGenerated; error?: string };
+      if (!res.ok || !data.phone) {
+        throw new Error(data.error || 'Could not auto-fill phone info and picture.');
+      }
+      const p = data.phone;
+      setName(p.name);
+      setBrand(p.brand);
+      setCategory(p.category);
+      setStorage(p.storage);
+      setRam(p.ram);
+      setBattery(p.battery);
+      setColorsInput(p.colors.join(', '));
+      setDescription(`${p.description} Display: ${p.display}. Camera: ${p.camera}.`);
+      setImageUrl(p.imageUrl);
+      setUploadedDataUrl('');
+      setUploadedFileName('');
+      setExistingMediaId('');
+      setModel3dPreset(p.model3dPreset);
+      setAccentHex(p.accentHex);
+      if (!discountTag) {
+        setDiscountTag(`${p.releaseYear} Edition`);
+      }
+      setStatusNotice(`Loaded real device picture & specs for ${p.name}. Review and click Publish!`);
+    } catch (err) {
+      setErrorNotice(
+        err instanceof Error ? err.message : 'Unable to auto-fill phone specs and photo.',
+      );
+    } finally {
+      setAutoFillingMarket(false);
+    }
   };
 
   const handlePublishPhone = async (e: FormEvent) => {
@@ -1377,16 +1430,27 @@ export function AdminPanel({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Phone Model Name
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    Phone Model Name
+                  </label>
+                  <button
+                    type="button"
+                    disabled={autoFillingMarket}
+                    onClick={() => void handleAutoFillFromMarket()}
+                    className="px-2.5 py-1 rounded-lg bg-[#102654] border border-[#D4AF37]/40 text-[11px] font-semibold text-[#F5D061] hover:bg-[#173470] disabled:opacity-60 inline-flex items-center gap-1"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    {autoFillingMarket ? 'Loading Photo & Specs...' : 'Auto-Fill Picture & Specs'}
+                  </button>
+                </div>
                 <input
                   type="text"
                   required
                   maxLength={120}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Samsung Galaxy S25 Ultra"
+                  placeholder="e.g. Samsung Galaxy S25 Ultra or Tecno Camon 40"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>

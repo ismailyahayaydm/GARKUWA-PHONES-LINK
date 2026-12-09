@@ -113,9 +113,16 @@ export function WhatsappInquiryModal({
     }
   }, [isOpen, selectedPhone, initialPhoneWanted, phones, activePromos]);
 
+  const selectablePhones = useMemo(() => {
+    if (!selectedPhone) return phones;
+    if (phones.some((p) => p.id === selectedPhone.id)) return phones;
+    return [selectedPhone, ...phones];
+  }, [phones, selectedPhone]);
+
   const activeCatalogPhone = useMemo(() => {
-    return phones.find((p) => p.id === chosenPhoneId) || phones[0] || null;
-  }, [phones, chosenPhoneId]);
+    if (selectedPhone && selectedPhone.id === chosenPhoneId) return selectedPhone;
+    return selectablePhones.find((p) => p.id === chosenPhoneId) || selectablePhones[0] || null;
+  }, [selectablePhones, chosenPhoneId, selectedPhone]);
 
   const resolvedPhoneWanted = useMemo(() => {
     if (selectionMode === 'custom') {
@@ -607,12 +614,12 @@ export function WhatsappInquiryModal({
                           setCustomPhoneName('');
                           return;
                         }
-                        const found = phones.find((p) => p.id === e.target.value);
+                        const found = selectablePhones.find((p) => p.id === e.target.value);
                         if (found) handleSelectCatalogPhone(found);
                       }}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
                     >
-                      {phones.map((p) => (
+                      {selectablePhones.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.brand} — {p.name} ({p.storage})
                         </option>

@@ -275,13 +275,16 @@ export function Phone3DViewer({ phone, onRequestPrice }: Phone3DViewerProps) {
 
     const width = container.clientWidth || 720;
     const height = container.clientHeight || 500;
+    const isMobileViewport = window.innerWidth < 768;
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.5 : 2),
+    );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = isMobileViewport ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
     const onContextLost = (e: Event) => {
@@ -323,8 +326,9 @@ export function Phone3DViewer({ phone, onRequestPrice }: Phone3DViewerProps) {
     keyLight.position.set(4, 6, 4);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.width = 1024;
-      keyLight.shadow.mapSize.height = 1024;
+      const shadowSize = isMobileViewport ? 512 : 1024;
+      keyLight.shadow.mapSize.width = shadowSize;
+      keyLight.shadow.mapSize.height = shadowSize;
       keyLight.shadow.camera.near = 1;
       keyLight.shadow.camera.far = 16;
       const d = 3;
@@ -341,7 +345,7 @@ export function Phone3DViewer({ phone, onRequestPrice }: Phone3DViewerProps) {
     rimLight.position.set(-4, 3, -4);
     scene.add(rimLight);
 
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !isMobileViewport) {
       RectAreaLightUniformsLib.init();
       const softbox = new THREE.RectAreaLight(0xffe9a3, 3.2, 2.5, 4);
       softbox.position.set(2.5, 2.5, 3);
@@ -560,6 +564,12 @@ export function Phone3DViewer({ phone, onRequestPrice }: Phone3DViewerProps) {
     let renderBusy = false;
     let renderDirty = false;
     let lastTime = performance.now();
+    let isInViewport = true;
+    let isTabVisible = !document.hidden;
+
+    function isActivelyVisible() {
+      return isInViewport && isTabVisible;
+    }
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -578,6 +588,7 @@ export function Phone3DViewer({ phone, onRequestPrice }: Phone3DViewerProps) {
     }
 
     function requestRender() {
+      if (!isActivelyVisible()) return;
       if (renderBusy) {
         renderDirty = true;
         return;
@@ -619,13 +630,14 @@ export function Phone3DViewer({ phone, onRequestPrice }: Phone3DViewerProps) {
       renderer.render(scene, camera);
 
       const keepAnimating =
-        (stateRef.current.autoRotate && !isSoftwareGl) ||
-        stateRef.current.needsCameraMove ||
-        Math.abs(screenLayer.position.z - targetExplode * 0.48) > 0.002;
+        isActivelyVisible() &&
+        ((stateRef.current.autoRotate && !isSoftwareGl) ||
+          stateRef.current.needsCameraMove ||
+          Math.abs(screenLayer.position.z - targetExplode * 0.48) > 0.002);
 
       const done = () => {
         renderBusy = false;
-        if (renderDirty || keepAnimating) {
+        if ((renderDirty || keepAnimating) && isActivelyVisible()) {
           requestRender();
         }
       };
@@ -636,6 +648,32 @@ export function Phone3DViewer({ phone, onRequestPrice }: Phone3DViewerProps) {
 
     controls.addEventListener('change', requestRender);
     requestRender();
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0];
+              if (!entry) return;
+              isInViewport = entry.isIntersecting;
+              if (isActivelyVisible()) {
+                lastTime = performance.now();
+                requestRender();
+              }
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    observer?.observe(container);
+
+    const handleVisibilityChange = () => {
+      isTabVisible = !document.hidden;
+      if (isActivelyVisible()) {
+        lastTime = performance.now();
+        requestRender();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const handleResize = () => {
       if (!container) return;
@@ -651,6 +689,8 @@ export function Phone3DViewer({ phone, onRequestPrice }: Phone3DViewerProps) {
     return () => {
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('resize', handleResize);
       controls.dispose();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);

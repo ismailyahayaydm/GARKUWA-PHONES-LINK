@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
   collection,
@@ -23,13 +23,27 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { AdminPanel } from './components/AdminPanel';
-import { BagDrawer } from './components/BagDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { Phone3DViewer } from './components/Phone3DViewer';
-import { PhoneDetailModal } from './components/PhoneDetailModal';
 import { PhoneImage } from './components/PhoneImage';
-import { WhatsappInquiryModal } from './components/WhatsappInquiryModal';
+
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel })),
+);
+const BagDrawer = lazy(() =>
+  import('./components/BagDrawer').then((m) => ({ default: m.BagDrawer })),
+);
+const MarketBrowserModal = lazy(() =>
+  import('./components/MarketBrowserModal').then((m) => ({ default: m.MarketBrowserModal })),
+);
+const Phone3DViewer = lazy(() =>
+  import('./components/Phone3DViewer').then((m) => ({ default: m.Phone3DViewer })),
+);
+const PhoneDetailModal = lazy(() =>
+  import('./components/PhoneDetailModal').then((m) => ({ default: m.PhoneDetailModal })),
+);
+const WhatsappInquiryModal = lazy(() =>
+  import('./components/WhatsappInquiryModal').then((m) => ({ default: m.WhatsappInquiryModal })),
+);
 import {
   DEFAULT_STORE_SETTINGS,
   INITIAL_PHONES,
@@ -108,11 +122,17 @@ function StorefrontApp() {
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Interactive 3D Phone Selection
+  // Interactive 3D Phone Selection & Lazy Mount
   const [studioPhoneId, setStudioPhoneId] = useState<string>(INITIAL_PHONES[0].id);
+  const [shouldLoad3D, setShouldLoad3D] = useState(false);
+  const studioSectionRef = useRef<HTMLElement | null>(null);
 
   // Modals & Drawers
   const [detailPhone, setDetailPhone] = useState<PhoneItem | null>(null);
+  const [marketOpen, setMarketOpen] = useState(false);
+  const [marketBrand, setMarketBrand] = useState<'All' | PhoneBrand>('All');
+  const [marketCategory, setMarketCategory] = useState<'All' | PhoneCategory>('All');
+  const [marketQuery, setMarketQuery] = useState('');
   const [inquiryOpen, setInquiryOpen] = useState(false);
   const [inquiryPhone, setInquiryPhone] = useState<PhoneItem | null>(null);
   const [inquiryInitialWanted, setInquiryInitialWanted] = useState<string | undefined>(undefined);
@@ -128,6 +148,27 @@ function StorefrontApp() {
   const [bagToast, setBagToast] = useState('');
   const [sharedPhotoUrl, setSharedPhotoUrl] = useState<string | null>(null);
   const [sharedPhotoLoading, setSharedPhotoLoading] = useState(false);
+
+  // Load 3D Studio chunk only when scrolled near it (or clicked explicitly)
+  useEffect(() => {
+    if (shouldLoad3D || viewMode !== 'store') return;
+    const target = studioSectionRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') {
+      setShouldLoad3D(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setShouldLoad3D(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '350px 0px' },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [shouldLoad3D, viewMode]);
 
   // Open shared ?photo= or ?phone= deep links sent via WhatsApp
   useEffect(() => {
@@ -365,6 +406,17 @@ function StorefrontApp() {
     setInquiryOpen(true);
   };
 
+  const openMarketBrowser = (
+    brand: 'All' | PhoneBrand,
+    category: 'All' | PhoneCategory,
+    focusQuery = '',
+  ) => {
+    setMarketBrand(brand);
+    setMarketCategory(category);
+    setMarketQuery(focusQuery);
+    setMarketOpen(true);
+  };
+
   const openBagWhatsappCheckout = (summaryPhoneWanted: string) => {
     setBagOpen(false);
     setInquiryPhone(null);
@@ -411,6 +463,7 @@ function StorefrontApp() {
 
   const handleInspectIn3D = (phone: PhoneItem) => {
     setStudioPhoneId(phone.id);
+    setShouldLoad3D(true);
     setViewMode('store');
     window.setTimeout(() => {
       document.getElementById('studio-3d')?.scrollIntoView({ behavior: 'smooth' });
@@ -418,6 +471,9 @@ function StorefrontApp() {
   };
 
   const navigateToSection = (sectionId: string) => {
+    if (sectionId === 'studio-3d') {
+      setShouldLoad3D(true);
+    }
     setViewMode('store');
     setMobileMenuOpen(false);
     window.setTimeout(() => {
@@ -615,16 +671,24 @@ function StorefrontApp() {
 
       <main className="flex-1">
         {viewMode === 'admin' ? (
-          <AdminPanel
-            user={user}
-            authReady={authReady}
-            phones={catalogPhones}
-            hasCloudPhones={hasCloudPhones}
-            promotions={adminPromosList}
-            settings={settings}
-            onStoreUpdated={handleStoreUpdated}
-            onExitAdmin={() => setViewMode('store')}
-          />
+          <Suspense
+            fallback={
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 text-center text-sm text-slate-300">
+                Loading Owner Admin Panel...
+              </div>
+            }
+          >
+            <AdminPanel
+              user={user}
+              authReady={authReady}
+              phones={catalogPhones}
+              hasCloudPhones={hasCloudPhones}
+              promotions={adminPromosList}
+              settings={settings}
+              onStoreUpdated={handleStoreUpdated}
+              onExitAdmin={() => setViewMode('store')}
+            />
+          </Suspense>
         ) : (
           <>
             {/* HERO SECTION */}
@@ -706,6 +770,9 @@ function StorefrontApp() {
                       src={currentSlide.imageUrl}
                       alt={currentSlide.title}
                       referrerPolicy="no-referrer"
+                      loading="eager"
+                      decoding="async"
+                      fetchPriority={activeCoverIdx === 0 ? 'high' : 'auto'}
                       initial={{ opacity: 0.35, scale: 1.02 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0.35 }}
@@ -728,6 +795,7 @@ function StorefrontApp() {
                     </div>
                     <a
                       href="#studio-3d"
+                      onClick={() => setShouldLoad3D(true)}
                       className="px-4 py-2 rounded-xl bg-[#061024]/90 border border-[#D4AF37]/40 text-xs font-semibold text-[#F5D061] hover:bg-[#0D214A] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 w-fit"
                     >
                       <Box className="w-3.5 h-3.5" />
@@ -792,7 +860,11 @@ function StorefrontApp() {
             )}
 
             {/* INTERACTIVE 3D STUDIO SECTION */}
-            <section id="studio-3d" className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-6">
+            <section
+              id="studio-3d"
+              ref={studioSectionRef}
+              className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-6"
+            >
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium text-[#D4AF37]">
@@ -807,7 +879,10 @@ function StorefrontApp() {
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => setStudioPhoneId(p.id)}
+                      onClick={() => {
+                        setStudioPhoneId(p.id);
+                        setShouldLoad3D(true);
+                      }}
                       className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                         studioPhone.id === p.id
                           ? 'bg-[#D4AF37] text-[#061024]'
@@ -820,10 +895,40 @@ function StorefrontApp() {
                 </div>
               </div>
 
-              <Phone3DViewer
-                phone={studioPhone}
-                onRequestPrice={(p) => openAskPrice(p)}
-              />
+              {shouldLoad3D ? (
+                <Suspense
+                  fallback={
+                    <div className="w-full h-[520px] md:h-[580px] rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-b from-[#0A1836] via-[#061024] to-[#040B18] flex flex-col items-center justify-center gap-3">
+                      <Box className="w-7 h-7 text-[#D4AF37] animate-pulse" />
+                      <p className="text-xs text-slate-300">Loading interactive 3D showcase...</p>
+                    </div>
+                  }
+                >
+                  <Phone3DViewer
+                    phone={studioPhone}
+                    onRequestPrice={(p) => openAskPrice(p)}
+                  />
+                </Suspense>
+              ) : (
+                <div className="w-full h-[520px] md:h-[580px] rounded-2xl border border-[#D4AF37]/25 bg-gradient-to-b from-[#0A1836] via-[#061024] to-[#040B18] flex flex-col items-center justify-center gap-4 p-6 text-center">
+                  <div className="w-12 h-12 rounded-2xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 flex items-center justify-center">
+                    <Box className="w-6 h-6 text-[#D4AF37]" />
+                  </div>
+                  <div>
+                    <p className="font-display text-lg text-white">{studioPhone.name}</p>
+                    <p className="text-xs text-slate-400 mt-1">
+                      3D hardware studio activates automatically as you scroll here
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShouldLoad3D(true)}
+                    className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#061024] text-xs font-bold hover:bg-[#E5C158] transition-colors"
+                  >
+                    Load 3D View Now
+                  </button>
+                </div>
+              )}
             </section>
 
             {/* MAIN CATALOG & FILTERS SECTION */}
@@ -881,21 +986,38 @@ function StorefrontApp() {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {CATEGORY_FILTERS.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setSelectedCategory(cat)}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                        selectedCategory === cat
-                          ? 'bg-[#173673] text-[#F5D061] border border-[#D4AF37]/40'
-                          : 'bg-[#08132B] text-slate-400 hover:text-slate-200 border border-white/5'
-                      }`}
-                    >
-                      {cat === 'All' ? 'All Categories' : cat}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {CATEGORY_FILTERS.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setSelectedCategory(cat)}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          selectedCategory === cat
+                            ? 'bg-[#173673] text-[#F5D061] border border-[#D4AF37]/40'
+                            : 'bg-[#08132B] text-slate-400 hover:text-slate-200 border border-white/5'
+                        }`}
+                      >
+                        {cat === 'All' ? 'All Categories' : cat}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openMarketBrowser(selectedBrand, selectedCategory, searchTerm)}
+                    className="px-3.5 py-2 rounded-xl bg-[#102654] border border-[#D4AF37]/45 text-xs font-semibold text-[#F5D061] hover:bg-[#173470] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Browse Latest{' '}
+                    {selectedBrand !== 'All'
+                      ? selectedBrand
+                      : selectedCategory !== 'All'
+                        ? selectedCategory
+                        : 'Market'}{' '}
+                    Models
+                  </button>
                 </div>
               </div>
 
@@ -904,19 +1026,29 @@ function StorefrontApp() {
                 <div className="py-16 text-center rounded-2xl bg-[#0A1734] border border-white/10 space-y-3">
                   <p className="font-display text-xl text-white">No matching phones found</p>
                   <p className="text-xs text-slate-400">
-                    Try another brand filter or ask us directly on WhatsApp for special orders in Kano.
+                    Try another brand filter or browse all latest releases available in the market.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedBrand('All');
-                      setSelectedCategory('All');
-                      setSearchTerm('');
-                    }}
-                    className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#061024] text-xs font-bold"
-                  >
-                    Reset Filters
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openMarketBrowser(selectedBrand, selectedCategory, searchTerm)}
+                      className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#061024] text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Browse Latest in Market
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedBrand('All');
+                        setSelectedCategory('All');
+                        setSearchTerm('');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#0E2046] border border-white/15 text-xs font-semibold text-white"
+                    >
+                      Reset Filters
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
@@ -1013,6 +1145,15 @@ function StorefrontApp() {
                                 Bag
                               </button>
                             </div>
+
+                            <button
+                              type="button"
+                              onClick={() => openMarketBrowser(phone.brand, phone.category)}
+                              className="w-full py-2 px-3 rounded-xl bg-[#08132B] border border-[#D4AF37]/25 text-[11px] font-semibold text-[#F5D061] hover:bg-[#102654] transition-colors inline-flex items-center justify-center gap-1.5"
+                            >
+                              <Sparkles className="w-3 h-3" />
+                              Browse All Latest {phone.brand} ({phone.category})
+                            </button>
                           </div>
                         </div>
                       </article>
@@ -1030,6 +1171,8 @@ function StorefrontApp() {
                     src={STORE_SIGN_PHOTO}
                     alt="Garkuwa Phones Links Storefront Sign — 08164850194"
                     referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#061024]/85 via-transparent to-transparent" />
@@ -1132,35 +1275,55 @@ function StorefrontApp() {
       </footer>
 
       {/* Modals & Drawers */}
-      <PhoneDetailModal
-        phone={detailPhone}
-        onClose={() => setDetailPhone(null)}
-        onAskPrice={(p, color) => openAskPrice(p, color)}
-        onAddToBag={(p, color) => handleAddToBag(p, color)}
-        onInspect3D={handleInspectIn3D}
-        settings={settings}
-      />
+      <Suspense fallback={null}>
+        {detailPhone && (
+          <PhoneDetailModal
+            phone={detailPhone}
+            onClose={() => setDetailPhone(null)}
+            onAskPrice={(p, color) => openAskPrice(p, color)}
+            onAddToBag={(p, color) => handleAddToBag(p, color)}
+            onInspect3D={handleInspectIn3D}
+            onBrowseLatest={(p) => openMarketBrowser(p.brand, p.category)}
+            settings={settings}
+          />
+        )}
 
-      <WhatsappInquiryModal
-        isOpen={inquiryOpen}
-        onClose={() => setInquiryOpen(false)}
-        phones={catalogPhones}
-        selectedPhone={inquiryPhone}
-        initialPhoneWanted={inquiryInitialWanted}
-        settings={settings}
-        activePromos={activePromos}
-      />
+        {marketOpen && (
+          <MarketBrowserModal
+            isOpen={marketOpen}
+            initialBrand={marketBrand}
+            initialCategory={marketCategory}
+            initialQuery={marketQuery}
+            onClose={() => setMarketOpen(false)}
+            onAskWhatsappPrice={(generated) => openAskPrice(generated)}
+          />
+        )}
 
-      <BagDrawer
-        isOpen={bagOpen}
-        onClose={() => setBagOpen(false)}
-        items={bagItems}
-        onUpdateQty={handleUpdateBagQty}
-        onRemoveItem={handleRemoveBagItem}
-        onCheckoutWhatsapp={openBagWhatsappCheckout}
-        settings={settings}
-        activePromos={activePromos}
-      />
+        {inquiryOpen && (
+          <WhatsappInquiryModal
+            isOpen={inquiryOpen}
+            onClose={() => setInquiryOpen(false)}
+            phones={catalogPhones}
+            selectedPhone={inquiryPhone}
+            initialPhoneWanted={inquiryInitialWanted}
+            settings={settings}
+            activePromos={activePromos}
+          />
+        )}
+
+        {bagOpen && (
+          <BagDrawer
+            isOpen={bagOpen}
+            onClose={() => setBagOpen(false)}
+            items={bagItems}
+            onUpdateQty={handleUpdateBagQty}
+            onRemoveItem={handleRemoveBagItem}
+            onCheckoutWhatsapp={openBagWhatsappCheckout}
+            settings={settings}
+            activePromos={activePromos}
+          />
+        )}
+      </Suspense>
 
       {/* Shared WhatsApp Inquiry Photo Viewer (?photo=...) */}
       {(sharedPhotoLoading || sharedPhotoUrl) && (
