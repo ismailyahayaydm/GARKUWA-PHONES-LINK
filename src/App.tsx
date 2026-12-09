@@ -58,6 +58,7 @@ import {
   db,
   handleFirestoreError,
 } from './lib/firebase';
+import { safeReadJson } from './lib/marketClient';
 import { fetchInquiryMediaDataUrl } from './lib/whatsapp';
 import {
   BagItem,
@@ -265,7 +266,15 @@ function StorefrontApp() {
   useEffect(() => {
     let active = true;
     fetch('/api/store')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) =>
+        res.ok
+          ? safeReadJson<{
+              phones?: PhoneItem[];
+              promotions?: PromotionItem[];
+              settings?: StoreSettings;
+            }>(res)
+          : null,
+      )
       .then(
         (
           data: {

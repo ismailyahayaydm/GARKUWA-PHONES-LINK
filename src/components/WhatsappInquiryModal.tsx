@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../lib/firebase';
+import { safeReadJson } from '../lib/marketClient';
 import {
   DeliveryMethod,
   buildWhatsappInquiryUrl,
@@ -234,7 +235,7 @@ export function WhatsappInquiryModal({
         })
           .then(async (res) => {
             if (!res.ok) return null;
-            return (await res.json()) as { inquiry?: { attachmentUrl?: string } };
+            return await safeReadJson<{ inquiry?: { attachmentUrl?: string } }>(res);
           })
           .catch(() => null),
       ]);

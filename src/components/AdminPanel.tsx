@@ -45,6 +45,7 @@ import {
   INITIAL_PHONES,
   INITIAL_PROMOTIONS,
 } from '../data/initialCatalog';
+import { lookupMarketPhoneDetails, safeReadJson } from '../lib/marketClient';
 import {
   buildOwnerReplyWhatsappUrl,
   compressImageFile,
@@ -52,7 +53,6 @@ import {
 } from '../lib/whatsapp';
 import {
   CustomerInquiry,
-  MarketPhoneGenerated,
   Model3DPreset,
   PhoneBrand,
   PhoneCategory,
@@ -322,10 +322,12 @@ export function AdminPanel({
       if (pinToken) {
         const res = await fetch('/api/admin/inquiries', {
           headers: { Authorization: `Bearer ${pinToken}` },
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { inquiries: CustomerInquiry[] };
-          merged.push(...(data.inquiries || []));
+        }).catch(() => null);
+        if (res && res.ok) {
+          const data = await safeReadJson<{ inquiries?: CustomerInquiry[] }>(res);
+          if (data?.inquiries) {
+            merged.push(...data.inquiries);
+          }
         }
       }
       if (isGoogleAdmin) {
@@ -372,7 +374,13 @@ export function AdminPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: pinEmail.trim(), pin: pinInput.trim() }),
       });
-      const data = (await res.json()) as { token?: string; email?: string; error?: string };
+      const data = await safeReadJson<{ token?: string; email?: string; error?: string }>(res);
+      if (!data) {
+        setErrorNotice(
+          'Quick PIN server is unavailable on this static host. Tap "Sign in with Google Account" below instead.',
+        );
+        return;
+      }
       if (!res.ok || !data.token) {
         setErrorNotice(data.error || 'Invalid email or PIN.');
         return;
@@ -516,20 +524,11 @@ export function AdminPanel({
     setStatusNotice('');
     setAutoFillingMarket(true);
     try {
-      const res = await fetch('/api/market/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          modelName: modelTrim,
-          brand,
-          category,
-        }),
+      const p = await lookupMarketPhoneDetails({
+        modelName: modelTrim,
+        brand,
+        category,
       });
-      const data = (await res.json()) as { phone?: MarketPhoneGenerated; error?: string };
-      if (!res.ok || !data.phone) {
-        throw new Error(data.error || 'Could not auto-fill phone info and picture.');
-      }
-      const p = data.phone;
       setName(p.name);
       setBrand(p.brand);
       setCategory(p.category);
@@ -608,13 +607,18 @@ export function AdminPanel({
             ...payload,
             ...(uploadedDataUrl ? { uploadedDataUrl } : {}),
           }),
-        });
-        if (!res.ok) {
-          const errData = (await res.json()) as { error?: string };
-          throw new Error(errData.error || 'Failed to publish phone.');
+        }).catch(() => null);
+
+        if (res) {
+          const data = await safeReadJson<{ phones?: PhoneItem[]; error?: string }>(res);
+          if (!res.ok) {
+            if (!isGoogleAdmin) {
+              throw new Error(data?.error || 'Failed to publish phone.');
+            }
+          } else if (data?.phones) {
+            onStoreUpdated({ phones: data.phones });
+          }
         }
-        const data = (await res.json()) as { phones: PhoneItem[] };
-        onStoreUpdated({ phones: data.phones });
       }
 
       if (isGoogleAdmin) {
@@ -683,10 +687,10 @@ export function AdminPanel({
             priceLabel: nextPrice,
             discountTag: nextDiscount,
           }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { phones: PhoneItem[] };
-          onStoreUpdated({ phones: data.phones });
+        }).catch(() => null);
+        if (res?.ok) {
+          const data = await safeReadJson<{ phones?: PhoneItem[] }>(res);
+          if (data?.phones) onStoreUpdated({ phones: data.phones });
         }
       }
 
@@ -732,10 +736,10 @@ export function AdminPanel({
             Authorization: `Bearer ${pinToken}`,
           },
           body: JSON.stringify({ inStock: nextInStock }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { phones: PhoneItem[] };
-          onStoreUpdated({ phones: data.phones });
+        }).catch(() => null);
+        if (res?.ok) {
+          const data = await safeReadJson<{ phones?: PhoneItem[] }>(res);
+          if (data?.phones) onStoreUpdated({ phones: data.phones });
         }
       }
 
@@ -774,10 +778,10 @@ export function AdminPanel({
         const res = await fetch(`/api/admin/phones/${encodeURIComponent(phone.id)}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${pinToken}` },
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { phones: PhoneItem[] };
-          onStoreUpdated({ phones: data.phones });
+        }).catch(() => null);
+        if (res?.ok) {
+          const data = await safeReadJson<{ phones?: PhoneItem[] }>(res);
+          if (data?.phones) onStoreUpdated({ phones: data.phones });
         }
       }
 
@@ -832,10 +836,10 @@ export function AdminPanel({
             Authorization: `Bearer ${pinToken}`,
           },
           body: JSON.stringify(payload),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { promotions: PromotionItem[] };
-          onStoreUpdated({ promotions: data.promotions });
+        }).catch(() => null);
+        if (res?.ok) {
+          const data = await safeReadJson<{ promotions?: PromotionItem[] }>(res);
+          if (data?.promotions) onStoreUpdated({ promotions: data.promotions });
         }
       }
 
@@ -870,10 +874,10 @@ export function AdminPanel({
             Authorization: `Bearer ${pinToken}`,
           },
           body: JSON.stringify({ active: !promo.active }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { promotions: PromotionItem[] };
-          onStoreUpdated({ promotions: data.promotions });
+        }).catch(() => null);
+        if (res?.ok) {
+          const data = await safeReadJson<{ promotions?: PromotionItem[] }>(res);
+          if (data?.promotions) onStoreUpdated({ promotions: data.promotions });
         }
       }
 
@@ -903,10 +907,10 @@ export function AdminPanel({
         const res = await fetch(`/api/admin/promotions/${encodeURIComponent(promoId)}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${pinToken}` },
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { promotions: PromotionItem[] };
-          onStoreUpdated({ promotions: data.promotions });
+        }).catch(() => null);
+        if (res?.ok) {
+          const data = await safeReadJson<{ promotions?: PromotionItem[] }>(res);
+          if (data?.promotions) onStoreUpdated({ promotions: data.promotions });
         }
       }
 
@@ -942,10 +946,10 @@ export function AdminPanel({
             ...updatedSettings,
             ...(newPinInput.trim().length >= 4 ? { newPin: newPinInput.trim() } : {}),
           }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { settings: StoreSettings };
-          onStoreUpdated({ settings: data.settings });
+        }).catch(() => null);
+        if (res?.ok) {
+          const data = await safeReadJson<{ settings?: StoreSettings }>(res);
+          if (data?.settings) onStoreUpdated({ settings: data.settings });
         }
       }
 

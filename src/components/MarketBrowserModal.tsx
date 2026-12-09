@@ -15,6 +15,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { browseMarketModels, lookupMarketPhoneDetails } from '../lib/marketClient';
 import {
   GroundingSource,
   MarketPhoneGenerated,
@@ -83,25 +84,13 @@ export function MarketBrowserModal({
       setLoadingBrowse(true);
       setBrowseError('');
       try {
-        const res = await fetch('/api/market/browse', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            brand: targetBrand,
-            category: targetCategory,
-            query: targetQuery.trim(),
-          }),
+        const data = await browseMarketModels({
+          brand: targetBrand,
+          category: targetCategory,
+          query: targetQuery.trim(),
         });
-        const data = (await res.json()) as {
-          models?: MarketPhoneSummary[];
-          sources?: GroundingSource[];
-          error?: string;
-        };
-        if (!res.ok || !Array.isArray(data.models)) {
-          throw new Error(data.error || 'Could not load latest market models.');
-        }
         setModels(data.models);
-        setBrowseSources(Array.isArray(data.sources) ? data.sources : []);
+        setBrowseSources(data.sources);
       } catch (err) {
         setBrowseError(
           err instanceof Error ? err.message : 'Unable to fetch latest smartphones right now.',
@@ -151,25 +140,14 @@ export function MarketBrowserModal({
     }
 
     try {
-      const res = await fetch('/api/market/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          modelName,
-          brand: hintBrand || brand,
-          category: hintCategory || category,
-          forceRefresh: false,
-          variantIndex: resolvedVariant,
-        }),
+      const phone = await lookupMarketPhoneDetails({
+        modelName,
+        brand: hintBrand || brand,
+        category: hintCategory || category,
+        forceRefresh: false,
+        variantIndex: resolvedVariant,
       });
-      const data = (await res.json()) as {
-        phone?: MarketPhoneGenerated;
-        error?: string;
-      };
-      if (!res.ok || !data.phone) {
-        throw new Error(data.error || 'Could not load phone details and picture.');
-      }
-      setGeneratedPhone(data.phone);
+      setGeneratedPhone(phone);
     } catch (err) {
       setGenerateError(
         err instanceof Error ? err.message : 'Failed to load phone preview.',
@@ -226,7 +204,7 @@ export function MarketBrowserModal({
             </div>
             <h2
               id="market-browser-title"
-              className="font-display text-lg sm:text-xl font-semibold text-white truncate mt-0.5"
+              className="font-display text-base sm:text-xl font-semibold text-white leading-snug mt-0.5"
             >
               Browse Latest Smartphones &amp; Load Picture + Specs
             </h2>
@@ -392,6 +370,13 @@ export function MarketBrowserModal({
                       <img
                         src={generatedPhone.imageUrl}
                         alt={generatedPhone.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (img.dataset.fallbackApplied) return;
+                          img.dataset.fallbackApplied = '1';
+                          img.src = '/assets/aistudio/IMG-20261209-WA0056_1__aa1e5467.jpg';
+                        }}
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-[#061024]/90 border border-[#D4AF37]/40 text-[11px] font-semibold text-[#F5D061]">

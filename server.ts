@@ -151,7 +151,7 @@ async function fetchWikipediaModelInfo(titleOrQuery: string): Promise<{
   );
   const searchedTitle = searchData?.query?.search?.[0]?.title;
   if (searchedTitle && !tryTitles.includes(searchedTitle)) {
-    tryTitles.unshift(searchedTitle);
+    tryTitles.push(searchedTitle);
   }
 
   for (const candidateTitle of tryTitles) {
@@ -392,22 +392,25 @@ const SEED_FILE = path.resolve(process.cwd(), 'src/data/seedCatalog.json');
 const TOKEN_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 function loadInitialState(): StoreState {
+  const seed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8')) as {
+    phones: StoredPhone[];
+    promotions: StoredPromotion[];
+    settings: StoredSettings;
+  };
+
   try {
     if (fs.existsSync(DATA_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) as StoreState;
       if (parsed && Array.isArray(parsed.phones) && parsed.settings) {
+        if (parsed.phones.length === 0) {
+          parsed.phones = seed.phones;
+        }
         return parsed;
       }
     }
   } catch {
     // fallback to seed
   }
-
-  const seed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8')) as {
-    phones: StoredPhone[];
-    promotions: StoredPromotion[];
-    settings: StoredSettings;
-  };
 
   return {
     phones: seed.phones,
@@ -1041,6 +1044,10 @@ async function startServer() {
     }
     persistState();
     res.json({ ok: true, settings: storeState.settings });
+  });
+
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API route not found.' });
   });
 
   if (process.env.NODE_ENV !== 'production') {
