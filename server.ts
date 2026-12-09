@@ -36,6 +36,7 @@ interface StoredPromotion {
   brand: string;
   code: string;
   active: boolean;
+  expiresAt?: string;
 }
 
 interface StoredSettings {
@@ -370,6 +371,8 @@ async function startServer() {
     const title = String(body.title || '').trim().slice(0, 100);
     const message = String(body.message || '').trim().slice(0, 300);
     const discountText = String(body.discountText || '').trim().slice(0, 40);
+    const rawExpires = String(body.expiresAt || '').trim().slice(0, 20);
+    const expiresAt = /^\d{4}-\d{2}-\d{2}$/.test(rawExpires) ? rawExpires : '';
     if (!title || !message || !discountText) {
       res.status(400).json({ error: 'Title, discount text, and message are required.' });
       return;
@@ -382,6 +385,7 @@ async function startServer() {
       brand: String(body.brand || 'All Brands').trim().slice(0, 40),
       code: String(body.code || '').trim().toUpperCase().slice(0, 30),
       active: true,
+      expiresAt,
     };
     storeState.promotions.unshift(promo);
     persistState();
@@ -428,6 +432,13 @@ async function startServer() {
         ? { ...item, status: status as 'New' | 'Replied' | 'Completed' }
         : item,
     );
+    persistState();
+    res.json({ ok: true, inquiries: storeState.inquiries });
+  });
+
+  app.delete('/api/admin/inquiries/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const id = String(req.params.id || '');
+    storeState.inquiries = storeState.inquiries.filter((item) => item.id !== id);
     persistState();
     res.json({ ok: true, inquiries: storeState.inquiries });
   });

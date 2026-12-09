@@ -50,6 +50,7 @@ export interface PromotionItem {
   brand: string;
   code: string;
   active: boolean;
+  expiresAt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

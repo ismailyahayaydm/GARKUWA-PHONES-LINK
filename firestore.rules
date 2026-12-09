@@ -83,7 +83,7 @@ service cloud.firestore {
         'id', 'title', 'message', 'discountText', 'brand', 'code', 'active', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'id', 'title', 'message', 'discountText', 'brand', 'code', 'active', 'createdAt', 'updatedAt'
+        'id', 'title', 'message', 'discountText', 'brand', 'code', 'active', 'expiresAt', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.id)
       && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
@@ -92,6 +92,7 @@ service cloud.firestore {
       && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 40
       && data.code is string && data.code.size() <= 30
       && data.active is bool
+      && (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 20 && data.expiresAt.matches('^(\\d{4}-\\d{2}-\\d{2})?$')))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -202,7 +203,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'message', 'discountText', 'brand', 'code', 'active', 'updatedAt'
+          'title', 'message', 'discountText', 'brand', 'code', 'active', 'expiresAt', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(promoId);
     }

@@ -149,6 +149,10 @@
         "active": {
           "type": "boolean"
         },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 20
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

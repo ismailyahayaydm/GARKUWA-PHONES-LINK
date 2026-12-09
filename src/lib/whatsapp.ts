@@ -87,9 +87,11 @@ export function buildOwnerReplyWhatsappUrl(params: {
   whatsappNumber: string;
   customerName: string;
   phoneWanted: string;
+  quotedPrice?: string;
 }): string {
   const target = normalizeWhatsappDigits(params.whatsappNumber);
-  const msg = `Assalamu Alaikum ${params.customerName}, thank you for contacting Garkuwa Phones Links (Shop 13, Lukoro B Plaza, Farm Center Kano) regarding the brand-new ${params.phoneWanted}. Here is today's live store price:`;
+  const priceSuffix = params.quotedPrice?.trim() ? ` ${params.quotedPrice.trim()}` : '';
+  const msg = `Assalamu Alaikum ${params.customerName}, thank you for contacting Garkuwa Phones Links (Shop 13, Lukoro B Plaza, Farm Center Kano) regarding the brand-new ${params.phoneWanted}. Here is today's live store price:${priceSuffix}`;
   return `https://wa.me/${target}?text=${encodeURIComponent(msg)}`;
 }
 

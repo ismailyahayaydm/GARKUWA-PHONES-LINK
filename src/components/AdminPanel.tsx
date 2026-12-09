@@ -21,13 +21,17 @@ import {
   MessageCircle,
   Package,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
+  Store,
   Tag,
   Trash2,
+  Truck,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_ADMIN_EMAILS,
@@ -72,7 +76,7 @@ interface AdminPanelProps {
   onExitAdmin: () => void;
 }
 
-type AdminTab = 'inventory' | 'publish' | 'promotions' | 'inquiries';
+type AdminTab = 'inventory' | 'publish' | 'promotions' | 'inquiries' | 'settings';
 
 const BRANDS: PhoneBrand[] = ['Samsung', 'Infinix', 'Redmi', 'Xiaomi', 'Tecno', 'Pixel', 'Other'];
 const CATEGORIES: PhoneCategory[] = ['Flagship', 'Foldable', 'Mid-Range', 'Everyday Value'];
@@ -85,7 +89,40 @@ const PRESETS_3D: { value: Model3DPreset; label: string }[] = [
 
 const ADMIN_SESSION_KEY = 'garkuwa_admin_session_v1';
 
-function FirestoreInquiryPhoto({ mediaId, customerName }: { mediaId: string; customerName: string }) {
+function parseLeadDelivery(rawAddress: string): {
+  deliveryLabel: 'Visit Shop to Collect' | 'Waybill Delivery' | 'General Inquiry';
+  locationText: string;
+} {
+  const trimmed = (rawAddress || '').trim();
+  if (trimmed.startsWith('[Visit Shop to Collect]')) {
+    return {
+      deliveryLabel: 'Visit Shop to Collect',
+      locationText:
+        trimmed.replace('[Visit Shop to Collect]', '').trim() ||
+        'Shop 13, Lukoro B Plaza, Farm Center Kano',
+    };
+  }
+  if (trimmed.startsWith('[Waybill]')) {
+    return {
+      deliveryLabel: 'Waybill Delivery',
+      locationText: trimmed.replace('[Waybill]', '').trim() || 'Waybill destination pending',
+    };
+  }
+  return {
+    deliveryLabel: 'General Inquiry',
+    locationText: trimmed || 'Not provided',
+  };
+}
+
+function FirestoreInquiryPhoto({
+  mediaId,
+  customerName,
+  onPreview,
+}: {
+  mediaId: string;
+  customerName: string;
+  onPreview: (url: string, label: string) => void;
+}) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -99,21 +136,21 @@ function FirestoreInquiryPhoto({ mediaId, customerName }: { mediaId: string; cus
 
   if (!src) return null;
   return (
-    <div className="pt-1">
-      <a
-        href={`/?photo=${encodeURIComponent(mediaId)}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-2.5 p-2 rounded-lg bg-[#0C1A36] border border-white/10 hover:border-[#D4AF37]/40 transition-colors"
-      >
-        <img
-          src={src}
-          alt={`Photo attached by ${customerName}`}
-          className="w-12 h-12 rounded-md object-cover"
-        />
-        <span className="text-[11px] font-medium text-[#F5D061]">View Customer Photo</span>
-      </a>
-    </div>
+    <button
+      type="button"
+      onClick={() => onPreview(src, `Phone picture sent by ${customerName}`)}
+      className="inline-flex items-center gap-2.5 p-2 rounded-lg bg-[#0C1A36] border border-white/10 hover:border-[#D4AF37]/45 transition-colors text-left"
+    >
+      <img
+        src={src}
+        alt={`Photo attached by ${customerName}`}
+        className="w-14 h-14 rounded-md object-cover shrink-0"
+      />
+      <div>
+        <div className="text-xs font-semibold text-[#F5D061]">View Customer Phone Photo</div>
+        <div className="text-[11px] text-slate-400">Tap to enlarge</div>
+      </div>
+    </button>
   );
 }
 
@@ -199,11 +236,18 @@ export function AdminPanel({
   const [promoDiscount, setPromoDiscount] = useState('');
   const [promoBrand, setPromoBrand] = useState('All Brands');
   const [promoCode, setPromoCode] = useState('');
+  const [promoExpiresAt, setPromoExpiresAt] = useState('');
   const [promoMessage, setPromoMessage] = useState('');
 
   // Inquiries & Settings state
   const [inquiries, setInquiries] = useState<CustomerInquiry[]>([]);
   const [loadingInquiries, setLoadingInquiries] = useState(false);
+  const [leadStatusFilter, setLeadStatusFilter] = useState<'All' | 'New' | 'Replied' | 'Completed'>('All');
+  const [leadSearch, setLeadSearch] = useState('');
+  const [leadQuoteEdits, setLeadQuoteEdits] = useState<Record<string, string>>({});
+  const [confirmDeleteLeadId, setConfirmDeleteLeadId] = useState<string | null>(null);
+  const [previewPhotoModal, setPreviewPhotoModal] = useState<{ url: string; label: string } | null>(null);
+
   const [storeAnnouncement, setStoreAnnouncement] = useState(settings.announcement);
   const [storeWhatsapp, setStoreWhatsapp] = useState(settings.whatsappNumber);
   const [storeShowPrices, setStoreShowPrices] = useState(settings.showPrices);
@@ -305,7 +349,7 @@ export function AdminPanel({
   };
 
   useEffect(() => {
-    if (isAuthenticated && activeTab === 'inquiries') {
+    if (isAuthenticated) {
       void loadInquiries();
     }
   }, [isAuthenticated, activeTab]);
@@ -722,6 +766,7 @@ export function AdminPanel({
       discountText: promoDiscount.trim().slice(0, 40),
       brand: promoBrand,
       code: promoCode.trim().toUpperCase().slice(0, 30),
+      expiresAt: promoExpiresAt.trim().slice(0, 20),
       message: promoMessage.trim().slice(0, 300),
     };
 
@@ -754,6 +799,7 @@ export function AdminPanel({
       setPromoTitle('');
       setPromoDiscount('');
       setPromoCode('');
+      setPromoExpiresAt('');
       setPromoMessage('');
       flashNotice('Promotion published live to storefront visitors.');
     } catch {
@@ -787,6 +833,7 @@ export function AdminPanel({
           brand: promo.brand,
           code: promo.code,
           active: !promo.active,
+          expiresAt: promo.expiresAt || '',
           createdAt: promo.createdAt || serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -891,6 +938,46 @@ export function AdminPanel({
       setErrorNotice('Could not update inquiry status.');
     }
   };
+
+  const handleDeleteInquiry = async (inqId: string) => {
+    try {
+      if (pinToken) {
+        await fetch(`/api/admin/inquiries/${encodeURIComponent(inqId)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${pinToken}` },
+        });
+      }
+      if (isGoogleAdmin) {
+        await deleteDoc(doc(db, 'inquiries', inqId)).catch(() => undefined);
+      }
+      setInquiries((prev) => prev.filter((item) => item.id !== inqId));
+      setConfirmDeleteLeadId(null);
+      flashNotice('Customer lead removed.');
+    } catch {
+      setErrorNotice('Could not remove customer lead.');
+    }
+  };
+
+  const filteredInquiries = useMemo(() => {
+    const q = leadSearch.trim().toLowerCase();
+    return inquiries.filter((inq) => {
+      if (leadStatusFilter !== 'All' && inq.status !== leadStatusFilter) return false;
+      if (q) {
+        const hay = `${inq.customerName} ${inq.customerAddress} ${inq.phoneWanted} ${inq.question}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [inquiries, leadStatusFilter, leadSearch]);
+
+  const leadCounts = useMemo(() => {
+    return {
+      All: inquiries.length,
+      New: inquiries.filter((i) => i.status === 'New').length,
+      Replied: inquiries.filter((i) => i.status === 'Replied').length,
+      Completed: inquiries.filter((i) => i.status === 'Completed').length,
+    };
+  }, [inquiries]);
 
   const filteredPhones = useMemo(() => {
     const q = searchInv.trim().toLowerCase();
@@ -1091,7 +1178,15 @@ export function AdminPanel({
           { id: 'inventory' as AdminTab, label: `Manage Inventory (${phones.length})`, icon: Package },
           { id: 'publish' as AdminTab, label: editingPhoneId ? 'Edit Phone' : 'Upload & Publish Phone', icon: Plus },
           { id: 'promotions' as AdminTab, label: `Discounts & Promos (${promotions.length})`, icon: Tag },
-          { id: 'inquiries' as AdminTab, label: 'Customer WhatsApp Leads & Settings', icon: Settings },
+          {
+            id: 'inquiries' as AdminTab,
+            label:
+              leadCounts.New > 0
+                ? `Customer WhatsApp Leads (${leadCounts.New} New)`
+                : `Customer WhatsApp Leads (${inquiries.length})`,
+            icon: MessageCircle,
+          },
+          { id: 'settings' as AdminTab, label: 'Store Settings', icon: Settings },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -1569,7 +1664,7 @@ export function AdminPanel({
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1.5">
                   Discount Label
@@ -1581,7 +1676,7 @@ export function AdminPanel({
                   value={promoDiscount}
                   onChange={(e) => setPromoDiscount(e.target.value)}
                   placeholder="e.g. 10% Off"
-                  className="w-full px-3 py-2 rounded-xl bg-[#061024] border border-white/15 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
               <div>
@@ -1591,7 +1686,7 @@ export function AdminPanel({
                 <select
                   value={promoBrand}
                   onChange={(e) => setPromoBrand(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#061024] border border-white/15 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
                 >
                   <option value="All Brands">All Brands</option>
                   {BRANDS.map((b) => (
@@ -1609,7 +1704,18 @@ export function AdminPanel({
                   value={promoCode}
                   onChange={(e) => setPromoCode(e.target.value)}
                   placeholder="KANO10"
-                  className="w-full px-3 py-2 rounded-xl bg-[#061024] border border-white/15 text-sm text-white font-mono-num focus:outline-none focus:border-[#D4AF37]"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white font-mono-num focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Expired Date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={promoExpiresAt}
+                  onChange={(e) => setPromoExpiresAt(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white font-mono-num focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
             </div>
@@ -1641,158 +1747,321 @@ export function AdminPanel({
             <h2 className="font-display text-lg font-semibold text-white">
               Active & Saved Campaigns
             </h2>
-            {promotions.map((promo) => (
-              <div
-                key={promo.id}
-                className="p-4 rounded-2xl bg-[#0C1A36] border border-white/10 space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-xs text-[#D4AF37] font-medium">
-                      {promo.discountText} · {promo.brand} {promo.code ? `· Code ${promo.code}` : ''}
+            {promotions.map((promo) => {
+              const todayStr = new Date().toISOString().slice(0, 10);
+              const isExpired = Boolean(promo.expiresAt && promo.expiresAt < todayStr);
+
+              return (
+                <div
+                  key={promo.id}
+                  className="p-4 rounded-2xl bg-[#0C1A36] border border-white/10 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs text-[#D4AF37] font-medium">
+                        {promo.discountText} · {promo.brand} {promo.code ? `· Code ${promo.code}` : ''}
+                      </div>
+                      <h3 className="text-base font-semibold text-white mt-0.5">{promo.title}</h3>
+                      <div className="text-[11px] mt-1 font-mono-num">
+                        {promo.expiresAt ? (
+                          <span className={isExpired ? 'text-red-300' : 'text-slate-300'}>
+                            {isExpired
+                              ? `Expired on ${promo.expiresAt}`
+                              : `Expires: ${promo.expiresAt}`}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">No expiry date</span>
+                        )}
+                      </div>
                     </div>
-                    <h3 className="text-base font-semibold text-white mt-0.5">{promo.title}</h3>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePromo(promo)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                          promo.active && !isExpired
+                            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
+                            : 'bg-white/5 text-slate-400 border border-white/10'
+                        }`}
+                      >
+                        {isExpired ? 'Expired' : promo.active ? 'Active' : 'Paused'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePromo(promo.id)}
+                        aria-label="Delete promotion"
+                        className="p-1.5 rounded-lg text-red-300 hover:bg-red-500/15"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePromo(promo)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                        promo.active
-                          ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
-                          : 'bg-white/5 text-slate-400 border border-white/10'
-                      }`}
-                    >
-                      {promo.active ? 'Active' : 'Paused'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePromo(promo.id)}
-                      aria-label="Delete promotion"
-                      className="p-1.5 rounded-lg text-red-300 hover:bg-red-500/15"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">{promo.message}</p>
                 </div>
-                <p className="text-xs text-slate-300 leading-relaxed">{promo.message}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* TAB 4: INQUIRIES & STORE SETTINGS */}
+      {/* TAB 4: CUSTOMER WHATSAPP LEADS */}
       {activeTab === 'inquiries' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-[#0C1A36] border border-white/10 rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-white">
-                Customer WhatsApp Inquiries
-              </h2>
+        <div className="space-y-5">
+          {/* Lead Controls & Filter Bar */}
+          <div className="bg-[#0C1A36] border border-white/10 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-white">
+                  Customer WhatsApp Leads
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Review customer price requests, view attached phone photos, quote live prices, and reply directly on WhatsApp.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={loadInquiries}
-                className="text-xs text-[#D4AF37] hover:underline"
+                disabled={loadingInquiries}
+                className="px-4 py-2 rounded-xl bg-[#061024] border border-[#D4AF37]/35 text-xs font-semibold text-[#F5D061] hover:bg-[#102247] transition-colors inline-flex items-center gap-1.5 w-fit shrink-0"
               >
-                Refresh
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingInquiries ? 'animate-spin' : ''}`} />
+                {loadingInquiries ? 'Refreshing...' : 'Refresh Leads'}
               </button>
             </div>
 
-            {loadingInquiries ? (
-              <p className="text-xs text-slate-400">Loading inquiries...</p>
-            ) : inquiries.length === 0 ? (
-              <p className="text-xs text-slate-400 py-6">
-                No logged inquiries yet. Customer WhatsApp requests submitted on the site appear here.
-              </p>
-            ) : (
-              <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
-                {inquiries.map((inq) => {
-                  const photoMatch = inq.question.match(/\[PhotoRef:(inq_m_[a-zA-Z0-9_]+)\]/);
-                  const cleanQuestion = inq.question
-                    .replace(/\s*\[PhotoRef:inq_m_[a-zA-Z0-9_]+\]/g, '')
-                    .trim();
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {(['All', 'New', 'Replied', 'Completed'] as const).map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => setLeadStatusFilter(status)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      leadStatusFilter === status
+                        ? 'bg-[#D4AF37] text-[#061024]'
+                        : 'bg-[#061024] border border-white/10 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {status} ({leadCounts[status]})
+                  </button>
+                ))}
+              </div>
 
-                  return (
-                    <div
-                      key={inq.id}
-                      className="p-4 rounded-xl bg-[#061024] border border-white/10 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <span className="text-sm font-semibold text-white">
-                            {inq.customerName}
-                          </span>
-                          <span className="text-xs text-slate-400 ml-2">
-                            · {inq.customerAddress}
-                          </span>
-                        </div>
-                        <select
-                          value={inq.status}
-                          onChange={(e) =>
-                            handleUpdateInquiryStatus(
-                              inq.id,
-                              e.target.value as 'New' | 'Replied' | 'Completed',
-                            )
-                          }
-                          className="px-2 py-1 rounded-md bg-[#0C1A36] border border-white/15 text-xs text-[#F5D061]"
-                        >
-                          <option value="New">New</option>
-                          <option value="Replied">Replied</option>
-                          <option value="Completed">Completed</option>
-                        </select>
+              <div className="relative w-full md:w-72">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={leadSearch}
+                  onChange={(e) => setLeadSearch(e.target.value)}
+                  placeholder="Search customer, model, or area..."
+                  className="w-full pl-10 pr-4 py-2 rounded-xl bg-[#061024] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Lead Cards List */}
+          {loadingInquiries ? (
+            <div className="p-10 rounded-2xl bg-[#0C1A36] border border-white/10 text-center">
+              <p className="text-xs text-slate-300">Loading customer WhatsApp leads...</p>
+            </div>
+          ) : filteredInquiries.length === 0 ? (
+            <div className="p-10 rounded-2xl bg-[#0C1A36] border border-white/10 text-center space-y-2">
+              <p className="font-display text-lg text-white">No matching customer leads</p>
+              <p className="text-xs text-slate-400">
+                {inquiries.length === 0
+                  ? 'When customers submit the Ask Price WhatsApp form on your store, their details and photos appear here.'
+                  : 'Try selecting All leads or clearing your search filter.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4">
+              {filteredInquiries.map((inq) => {
+                const photoMatch = inq.question.match(/\[PhotoRef:(inq_m_[a-zA-Z0-9_]+)\]/);
+                const cleanQuestion = inq.question
+                  .replace(/\s*\[PhotoRef:inq_m_[a-zA-Z0-9_]+\]/g, '')
+                  .trim();
+                const { deliveryLabel, locationText } = parseLeadDelivery(inq.customerAddress);
+                const quoteText = leadQuoteEdits[inq.id] ?? '';
+
+                return (
+                  <div
+                    key={inq.id}
+                    className="p-5 rounded-2xl bg-[#0C1A36] border border-white/10 space-y-4"
+                  >
+                    {/* Header: Name & Quick Status Buttons */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+                      <div>
+                        <h3 className="text-base font-semibold text-white">{inq.customerName}</h3>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Lead Status: <span className="text-[#F5D061] font-medium">{inq.status}</span>
+                        </p>
                       </div>
-                      <div className="text-xs font-medium text-[#D4AF37]">
-                        Phone Wanted: {inq.phoneWanted}
-                      </div>
-                      <p className="text-xs text-slate-300">{cleanQuestion}</p>
-                      {inq.attachmentUrl ? (
-                        <div className="pt-1">
-                          <a
-                            href={inq.attachmentUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2.5 p-2 rounded-lg bg-[#0C1A36] border border-white/10 hover:border-[#D4AF37]/40 transition-colors"
+
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {(['New', 'Replied', 'Completed'] as const).map((statusOption) => (
+                          <button
+                            key={statusOption}
+                            type="button"
+                            onClick={() => handleUpdateInquiryStatus(inq.id, statusOption)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                              inq.status === statusOption
+                                ? statusOption === 'Completed'
+                                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                                  : statusOption === 'Replied'
+                                    ? 'bg-[#D4AF37] text-[#061024]'
+                                    : 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
+                                : 'bg-[#061024] text-slate-400 border border-white/10 hover:text-white'
+                            }`}
                           >
-                            <img
-                              src={inq.attachmentUrl}
-                              alt={`Photo attached by ${inq.customerName}`}
-                              className="w-12 h-12 rounded-md object-cover"
-                            />
-                            <span className="text-[11px] font-medium text-[#F5D061]">
-                              View Customer Photo
-                            </span>
-                          </a>
+                            {statusOption}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Structured Info Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="p-3 rounded-xl bg-[#061024] border border-white/10">
+                        <div className="text-[11px] text-slate-400">Phone Model Wanted</div>
+                        <div className="text-xs font-semibold text-[#F5D061] mt-1 break-words">
+                          {inq.phoneWanted}
                         </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[#061024] border border-white/10">
+                        <div className="text-[11px] text-slate-400">Delivery Option</div>
+                        <div className="text-xs font-semibold text-white mt-1 inline-flex items-center gap-1.5">
+                          {deliveryLabel === 'Waybill Delivery' ? (
+                            <Truck className="w-3.5 h-3.5 text-[#D4AF37]" />
+                          ) : (
+                            <Store className="w-3.5 h-3.5 text-[#D4AF37]" />
+                          )}
+                          {deliveryLabel}
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-[#061024] border border-white/10">
+                        <div className="text-[11px] text-slate-400">Customer Location / Note</div>
+                        <div className="text-xs font-medium text-slate-200 mt-1 break-words">
+                          {locationText}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Customer Question & Attached Photo */}
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <div className="flex-1 p-3.5 rounded-xl bg-[#061024] border border-white/10">
+                        <div className="text-[11px] text-slate-400 mb-1">Customer Question</div>
+                        <p className="text-xs text-slate-200 leading-relaxed">{cleanQuestion}</p>
+                      </div>
+
+                      {inq.attachmentUrl ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewPhotoModal({
+                              url: inq.attachmentUrl!,
+                              label: `Phone picture sent by ${inq.customerName}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-2.5 p-2 rounded-xl bg-[#061024] border border-white/10 hover:border-[#D4AF37]/45 transition-colors text-left shrink-0"
+                        >
+                          <img
+                            src={inq.attachmentUrl}
+                            alt={`Photo attached by ${inq.customerName}`}
+                            className="w-14 h-14 rounded-lg object-cover"
+                          />
+                          <div>
+                            <div className="text-xs font-semibold text-[#F5D061]">
+                              View Customer Photo
+                            </div>
+                            <div className="text-[11px] text-slate-400">Tap to enlarge</div>
+                          </div>
+                        </button>
                       ) : photoMatch ? (
                         <FirestoreInquiryPhoto
                           mediaId={photoMatch[1]}
                           customerName={inq.customerName}
+                          onPreview={(url, label) => setPreviewPhotoModal({ url, label })}
                         />
                       ) : null}
+                    </div>
+
+                    {/* Owner Quick Reply & Delete Bar */}
+                    <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={quoteText}
+                        onChange={(e) =>
+                          setLeadQuoteEdits((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                        }
+                        placeholder="Optional: type live price reply (e.g. ₦245,000)"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#D4AF37]"
+                      />
+
                       <a
                         href={buildOwnerReplyWhatsappUrl({
                           whatsappNumber: settings.whatsappNumber,
                           customerName: inq.customerName,
                           phoneWanted: inq.phoneWanted,
+                          quotedPrice: quoteText,
                         })}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#25D366] hover:underline pt-1"
+                        onClick={() => {
+                          if (inq.status === 'New') {
+                            void handleUpdateInquiryStatus(inq.id, 'Replied');
+                          }
+                        }}
+                        className="px-4 py-2.5 rounded-xl bg-[#25D366] text-[#04120A] text-xs font-bold hover:bg-[#2BE070] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                       >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        Open WhatsApp Reply Draft
+                        <MessageCircle className="w-4 h-4" />
+                        Reply on WhatsApp
                       </a>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
 
+                      {confirmDeleteLeadId === inq.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteInquiry(inq.id)}
+                            className="px-3 py-2.5 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-500 whitespace-nowrap"
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteLeadId(null)}
+                            className="px-3 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-xs text-slate-300 whitespace-nowrap"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteLeadId(inq.id)}
+                          className="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-400/25 text-xs font-semibold text-red-300 hover:bg-red-500/20 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: STORE SETTINGS */}
+      {activeTab === 'settings' && (
+        <div className="max-w-2xl">
           <form
             onSubmit={handleSaveSettings}
-            className="bg-[#0C1A36] border border-white/10 rounded-2xl p-6 space-y-4 h-fit"
+            className="bg-[#0C1A36] border border-white/10 rounded-2xl p-6 space-y-4"
           >
             <h2 className="font-display text-lg font-semibold text-white">
               Storefront Broadcast, Pricing & PIN
@@ -1864,6 +2133,39 @@ export function AdminPanel({
               Save Store Settings
             </button>
           </form>
+        </div>
+      )}
+
+      {/* Inline Customer Photo Lightbox Modal */}
+      {previewPhotoModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewPhotoModal.label}
+        >
+          <div className="w-full max-w-lg bg-[#091632] border border-[#D4AF37]/40 rounded-2xl overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-white truncate pr-4">
+                {previewPhotoModal.label}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPreviewPhotoModal(null)}
+                aria-label="Close photo preview"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 bg-[#061024] flex items-center justify-center">
+              <img
+                src={previewPhotoModal.url}
+                alt={previewPhotoModal.label}
+                className="max-h-[70vh] w-auto rounded-xl border border-white/10 object-contain"
+              />
+            </div>
+          </div>
         </div>
       )}
     </section>

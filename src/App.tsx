@@ -294,7 +294,8 @@ function StorefrontApp() {
   }, [preferServerPromos, serverPromos, cloudPromos, hasCloudPhones]);
 
   const activePromos = useMemo(() => {
-    return adminPromosList.filter((p) => p.active);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    return adminPromosList.filter((p) => p.active && (!p.expiresAt || p.expiresAt >= todayStr));
   }, [adminPromosList]);
 
   const handleStoreUpdated = (patch: {
@@ -769,6 +770,7 @@ function StorefrontApp() {
                       <div className="text-xs font-semibold text-[#F5D061]">
                         {activePromos[0].discountText} · {activePromos[0].brand}
                         {activePromos[0].code ? ` · Code ${activePromos[0].code}` : ''}
+                        {activePromos[0].expiresAt ? ` · Valid until ${activePromos[0].expiresAt}` : ''}
                       </div>
                       <h2 className="font-display text-lg font-semibold text-white">
                         {activePromos[0].title}
