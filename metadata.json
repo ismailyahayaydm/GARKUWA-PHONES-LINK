@@ -1,0 +1,8 @@
+{
+  "name": "Garkuwa Phones Links",
+  "description": "Luxury brand-new smartphones in Kano — Samsung, Infinix, Redmi, Xiaomi, Tecno, and Google Pixel with interactive 3D showcases and direct WhatsApp price inquiries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

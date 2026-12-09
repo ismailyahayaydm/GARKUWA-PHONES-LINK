@@ -1,0 +1,355 @@
+{
+  "entities": {
+    "Phone": {
+      "title": "Phone",
+      "description": "A brand-new smartphone listing in the Garkuwa Phones Links catalog.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "brand": {
+          "type": "string",
+          "enum": ["Samsung", "Infinix", "Redmi", "Xiaomi", "Tecno", "Pixel", "Other"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Flagship", "Foldable", "Mid-Range", "Everyday Value"]
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["Brand New Sealed"]
+        },
+        "storage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "ram": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "battery": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "colors": {
+          "type": "array"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "mediaId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "priceLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "discountTag": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "inStock": {
+          "type": "boolean"
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "model3dPreset": {
+          "type": "string",
+          "enum": ["flagship-bar", "pixel-visor", "foldable", "triple-cam"]
+        },
+        "accentHex": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "brand",
+        "category",
+        "condition",
+        "storage",
+        "ram",
+        "battery",
+        "colors",
+        "description",
+        "imageUrl",
+        "mediaId",
+        "priceLabel",
+        "discountTag",
+        "inStock",
+        "featured",
+        "model3dPreset",
+        "accentHex",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Promotion": {
+      "title": "Promotion",
+      "description": "Storewide or brand-specific discount and promotional campaign created by the owner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "discountText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "message",
+        "discountText",
+        "brand",
+        "code",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PhoneMedia": {
+      "title": "PhoneMedia",
+      "description": "Compressed image asset uploaded by the store owner for a phone listing.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 350000
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "dataUrl", "fileName", "createdAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Global storefront configuration and live announcement managed by the owner.",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "announcement": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "showPrices": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storeName",
+        "whatsappNumber",
+        "address",
+        "email",
+        "announcement",
+        "showPrices",
+        "updatedAt"
+      ]
+    },
+    "CustomerInquiry": {
+      "title": "CustomerInquiry",
+      "description": "Customer price check and checkout request submitted prior to continuing in WhatsApp.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "customerAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "phoneWanted": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["New", "Replied", "Completed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "customerName",
+        "customerAddress",
+        "phoneWanted",
+        "question",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized store owner/admin account record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "addedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/phones/{phoneId}": {
+      "schema": { "$ref": "#/entities/Phone" },
+      "description": "Store phone catalog managed by admins and browsed publicly."
+    },
+    "/promotions/{promoId}": {
+      "schema": { "$ref": "#/entities/Promotion" },
+      "description": "Promotional deals and discounts managed by admins."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/PhoneMedia" },
+      "description": "Uploaded phone image assets referenced by phone listings."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Store configuration document at /settings/store."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/CustomerInquiry" },
+      "description": "Customer price check and order inquiries (PII isolated to admins only)."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin user documents keyed by Firebase Auth UID."
+    }
+  }
+}

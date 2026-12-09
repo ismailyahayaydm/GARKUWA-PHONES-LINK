@@ -1,0 +1,249 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'ismailyahaya4real@gmail.com' ||
+        request.auth.token.email == 'limamingyarakayanka@gmail.com'
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidPhone(data) {
+      return data.keys().hasAll([
+        'id', 'name', 'brand', 'category', 'condition', 'storage', 'ram',
+        'battery', 'colors', 'description', 'imageUrl', 'mediaId',
+        'priceLabel', 'discountTag', 'inStock', 'featured', 'model3dPreset',
+        'accentHex', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'name', 'brand', 'category', 'condition', 'storage', 'ram',
+        'battery', 'colors', 'description', 'imageUrl', 'mediaId',
+        'priceLabel', 'discountTag', 'inStock', 'featured', 'model3dPreset',
+        'accentHex', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+      && data.brand in ['Samsung', 'Infinix', 'Redmi', 'Xiaomi', 'Tecno', 'Pixel', 'Other']
+      && data.category in ['Flagship', 'Foldable', 'Mid-Range', 'Everyday Value']
+      && data.condition in ['Brand New Sealed']
+      && data.storage is string && data.storage.size() >= 1 && data.storage.size() <= 40
+      && data.ram is string && data.ram.size() >= 1 && data.ram.size() <= 30
+      && data.battery is string && data.battery.size() >= 1 && data.battery.size() <= 40
+      && data.colors is list && data.colors.size() >= 1 && data.colors.size() <= 6
+      && data.colors[0] is string && data.colors[0].size() >= 1 && data.colors[0].size() <= 40
+      && data.description is string && data.description.size() >= 1 && data.description.size() <= 600
+      && data.imageUrl is string && data.imageUrl.size() <= 500
+      && data.mediaId is string && data.mediaId.size() <= 128
+      && data.priceLabel is string && data.priceLabel.size() <= 80
+      && data.discountTag is string && data.discountTag.size() <= 60
+      && data.inStock is bool
+      && data.featured is bool
+      && data.model3dPreset in ['flagship-bar', 'pixel-visor', 'foldable', 'triple-cam']
+      && data.accentHex is string && data.accentHex.matches('^#[0-9a-fA-F]{6}$')
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPromotion(data) {
+      return data.keys().hasAll([
+        'id', 'title', 'message', 'discountText', 'brand', 'code', 'active', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'title', 'message', 'discountText', 'brand', 'code', 'active', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+      && data.message is string && data.message.size() >= 1 && data.message.size() <= 300
+      && data.discountText is string && data.discountText.size() >= 1 && data.discountText.size() <= 40
+      && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 40
+      && data.code is string && data.code.size() <= 30
+      && data.active is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidMedia(data) {
+      return data.keys().hasAll(['id', 'dataUrl', 'fileName', 'createdAt'])
+      && data.keys().hasOnly(['id', 'dataUrl', 'fileName', 'createdAt'])
+      && isValidId(data.id)
+      && data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 350000
+      && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120
+      && data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'storeName', 'whatsappNumber', 'address', 'email', 'announcement', 'showPrices', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'storeName', 'whatsappNumber', 'address', 'email', 'announcement', 'showPrices', 'updatedAt'
+      ])
+      && data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 100
+      && data.whatsappNumber is string && data.whatsappNumber.size() >= 1 && data.whatsappNumber.size() <= 30
+      && data.address is string && data.address.size() >= 1 && data.address.size() <= 200
+      && data.email is string && data.email.size() >= 1 && data.email.size() <= 120
+      && data.announcement is string && data.announcement.size() <= 200
+      && data.showPrices is bool
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+        'id', 'customerName', 'customerAddress', 'phoneWanted', 'question', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'customerName', 'customerAddress', 'phoneWanted', 'question', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+      && data.customerAddress is string && data.customerAddress.size() >= 1 && data.customerAddress.size() <= 250
+      && data.phoneWanted is string && data.phoneWanted.size() >= 1 && data.phoneWanted.size() <= 200
+      && data.question is string && data.question.size() >= 1 && data.question.size() <= 500
+      && data.status in ['New', 'Replied', 'Completed']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'addedBy', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'email', 'addedBy', 'createdAt'])
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 1 && data.email.size() <= 120
+      && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
+      && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Connection test sentinel
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Phones catalog (publicly readable non-PII catalog; admin-only writes)
+    match /phones/{phoneId} {
+      allow get: if isValidId(phoneId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(phoneId)
+        && isValidPhone(incoming())
+        && incoming().id == phoneId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(phoneId)
+        && isValidPhone(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'brand', 'category', 'condition', 'storage', 'ram',
+          'battery', 'colors', 'description', 'imageUrl', 'mediaId',
+          'priceLabel', 'discountTag', 'inStock', 'featured', 'model3dPreset',
+          'accentHex', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(phoneId);
+    }
+
+    // Promotions (visitors can read active promotions; admins can read & manage all)
+    match /promotions/{promoId} {
+      allow get: if isValidId(promoId) && (isAdmin() || existing().active == true);
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create: if isAdmin() && isValidId(promoId)
+        && isValidPromotion(incoming())
+        && incoming().id == promoId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(promoId)
+        && isValidPromotion(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'message', 'discountText', 'brand', 'code', 'active', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(promoId);
+    }
+
+    // Media assets uploaded by owner
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(mediaId)
+        && isValidMedia(incoming())
+        && incoming().id == mediaId
+        && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(mediaId);
+    }
+
+    // Store settings (/settings/store)
+    match /settings/{settingId} {
+      allow get: if settingId == 'store';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && settingId == 'store'
+        && isValidSettings(incoming())
+        && incoming().updatedAt == request.time;
+    }
+
+    // Customer inquiries (PII strictly isolated to admins for reads/updates/deletes)
+    match /inquiries/{inquiryId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().id == inquiryId
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    // Admin registry
+    match /admins/{adminId} {
+      allow get: if isAdmin() || (isVerified() && request.auth.uid == adminId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminId)
+        && isValidAdmin(incoming())
+        && incoming().uid == adminId
+        && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+  }
+}
