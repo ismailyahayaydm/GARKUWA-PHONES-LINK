@@ -197,6 +197,28 @@
       },
       "required": ["id", "dataUrl", "fileName", "createdAt"]
     },
+    "InquiryMedia": {
+      "title": "InquiryMedia",
+      "description": "Compressed JPEG/PNG/WebP phone picture attached by a customer to an inquiry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^inq_m_[a-zA-Z0-9_]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 350000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "dataUrl", "createdAt"]
+    },
     "StoreSettings": {
       "title": "StoreSettings",
       "description": "Global storefront configuration and live announcement managed by the owner.",
@@ -350,6 +372,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Authorized admin user documents keyed by Firebase Auth UID."
+    },
+    "/inquiry_media/{mediaId}": {
+      "schema": { "$ref": "#/entities/InquiryMedia" },
+      "description": "Customer-attached inquiry phone photos retrieved by unguessable ID."
     }
   }
 }

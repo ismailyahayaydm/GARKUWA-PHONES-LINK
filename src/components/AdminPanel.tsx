@@ -41,7 +41,11 @@ import {
   INITIAL_PHONES,
   INITIAL_PROMOTIONS,
 } from '../data/initialCatalog';
-import { buildOwnerReplyWhatsappUrl, compressImageFile } from '../lib/whatsapp';
+import {
+  buildOwnerReplyWhatsappUrl,
+  compressImageFile,
+  fetchInquiryMediaDataUrl,
+} from '../lib/whatsapp';
 import {
   CustomerInquiry,
   Model3DPreset,
@@ -80,6 +84,38 @@ const PRESETS_3D: { value: Model3DPreset; label: string }[] = [
 ];
 
 const ADMIN_SESSION_KEY = 'garkuwa_admin_session_v1';
+
+function FirestoreInquiryPhoto({ mediaId, customerName }: { mediaId: string; customerName: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetchInquiryMediaDataUrl(mediaId).then((dataUrl) => {
+      if (active && dataUrl) setSrc(dataUrl);
+    });
+    return () => {
+      active = false;
+    };
+  }, [mediaId]);
+
+  if (!src) return null;
+  return (
+    <div className="pt-1">
+      <a
+        href={`/?photo=${encodeURIComponent(mediaId)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-2.5 p-2 rounded-lg bg-[#0C1A36] border border-white/10 hover:border-[#D4AF37]/40 transition-colors"
+      >
+        <img
+          src={src}
+          alt={`Photo attached by ${customerName}`}
+          className="w-12 h-12 rounded-md object-cover"
+        />
+        <span className="text-[11px] font-medium text-[#F5D061]">View Customer Photo</span>
+      </a>
+    </div>
+  );
+}
 
 export function AdminPanel({
   user,
@@ -1671,73 +1707,85 @@ export function AdminPanel({
               </p>
             ) : (
               <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
-                {inquiries.map((inq) => (
-                  <div
-                    key={inq.id}
-                    className="p-4 rounded-xl bg-[#061024] border border-white/10 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="text-sm font-semibold text-white">
-                          {inq.customerName}
-                        </span>
-                        <span className="text-xs text-slate-400 ml-2">
-                          · {inq.customerAddress}
-                        </span>
-                      </div>
-                      <select
-                        value={inq.status}
-                        onChange={(e) =>
-                          handleUpdateInquiryStatus(
-                            inq.id,
-                            e.target.value as 'New' | 'Replied' | 'Completed',
-                          )
-                        }
-                        className="px-2 py-1 rounded-md bg-[#0C1A36] border border-white/15 text-xs text-[#F5D061]"
-                      >
-                        <option value="New">New</option>
-                        <option value="Replied">Replied</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    </div>
-                    <div className="text-xs font-medium text-[#D4AF37]">
-                      Phone Wanted: {inq.phoneWanted}
-                    </div>
-                    <p className="text-xs text-slate-300">{inq.question}</p>
-                    {inq.attachmentUrl && (
-                      <div className="pt-1">
-                        <a
-                          href={inq.attachmentUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-2.5 p-2 rounded-lg bg-[#0C1A36] border border-white/10 hover:border-[#D4AF37]/40 transition-colors"
-                        >
-                          <img
-                            src={inq.attachmentUrl}
-                            alt={`Photo attached by ${inq.customerName}`}
-                            className="w-12 h-12 rounded-md object-cover"
-                          />
-                          <span className="text-[11px] font-medium text-[#F5D061]">
-                            View Customer Photo
-                          </span>
-                        </a>
-                      </div>
-                    )}
-                    <a
-                      href={buildOwnerReplyWhatsappUrl({
-                        whatsappNumber: settings.whatsappNumber,
-                        customerName: inq.customerName,
-                        phoneWanted: inq.phoneWanted,
-                      })}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#25D366] hover:underline pt-1"
+                {inquiries.map((inq) => {
+                  const photoMatch = inq.question.match(/\[PhotoRef:(inq_m_[a-zA-Z0-9_]+)\]/);
+                  const cleanQuestion = inq.question
+                    .replace(/\s*\[PhotoRef:inq_m_[a-zA-Z0-9_]+\]/g, '')
+                    .trim();
+
+                  return (
+                    <div
+                      key={inq.id}
+                      className="p-4 rounded-xl bg-[#061024] border border-white/10 space-y-2"
                     >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      Open WhatsApp Reply Draft
-                    </a>
-                  </div>
-                ))}
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-sm font-semibold text-white">
+                            {inq.customerName}
+                          </span>
+                          <span className="text-xs text-slate-400 ml-2">
+                            · {inq.customerAddress}
+                          </span>
+                        </div>
+                        <select
+                          value={inq.status}
+                          onChange={(e) =>
+                            handleUpdateInquiryStatus(
+                              inq.id,
+                              e.target.value as 'New' | 'Replied' | 'Completed',
+                            )
+                          }
+                          className="px-2 py-1 rounded-md bg-[#0C1A36] border border-white/15 text-xs text-[#F5D061]"
+                        >
+                          <option value="New">New</option>
+                          <option value="Replied">Replied</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                      </div>
+                      <div className="text-xs font-medium text-[#D4AF37]">
+                        Phone Wanted: {inq.phoneWanted}
+                      </div>
+                      <p className="text-xs text-slate-300">{cleanQuestion}</p>
+                      {inq.attachmentUrl ? (
+                        <div className="pt-1">
+                          <a
+                            href={inq.attachmentUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2.5 p-2 rounded-lg bg-[#0C1A36] border border-white/10 hover:border-[#D4AF37]/40 transition-colors"
+                          >
+                            <img
+                              src={inq.attachmentUrl}
+                              alt={`Photo attached by ${inq.customerName}`}
+                              className="w-12 h-12 rounded-md object-cover"
+                            />
+                            <span className="text-[11px] font-medium text-[#F5D061]">
+                              View Customer Photo
+                            </span>
+                          </a>
+                        </div>
+                      ) : photoMatch ? (
+                        <FirestoreInquiryPhoto
+                          mediaId={photoMatch[1]}
+                          customerName={inq.customerName}
+                        />
+                      ) : null}
+                      <a
+                        href={buildOwnerReplyWhatsappUrl({
+                          whatsappNumber: settings.whatsappNumber,
+                          customerName: inq.customerName,
+                          phoneWanted: inq.phoneWanted,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#25D366] hover:underline pt-1"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Open WhatsApp Reply Draft
+                      </a>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

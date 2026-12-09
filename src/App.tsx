@@ -44,6 +44,7 @@ import {
   db,
   handleFirestoreError,
 } from './lib/firebase';
+import { fetchInquiryMediaDataUrl } from './lib/whatsapp';
 import {
   BagItem,
   PhoneBrand,
@@ -125,6 +126,26 @@ function StorefrontApp() {
     }
   });
   const [bagToast, setBagToast] = useState('');
+  const [sharedPhotoUrl, setSharedPhotoUrl] = useState<string | null>(null);
+  const [sharedPhotoLoading, setSharedPhotoLoading] = useState(false);
+
+  // Open shared ?photo= or ?phone= deep links sent via WhatsApp
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const photoParam = params.get('photo');
+    if (photoParam && /^[a-zA-Z0-9_-]+$/.test(photoParam)) {
+      setSharedPhotoLoading(true);
+      fetchInquiryMediaDataUrl(photoParam)
+        .then((dataUrl) => {
+          if (dataUrl) {
+            setSharedPhotoUrl(dataUrl);
+          } else {
+            setSharedPhotoUrl(`/api/media/${encodeURIComponent(photoParam)}`);
+          }
+        })
+        .finally(() => setSharedPhotoLoading(false));
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -249,6 +270,21 @@ function StorefrontApp() {
     if (serverPhones && serverPhones.length > 0) return serverPhones;
     return INITIAL_PHONES;
   }, [preferServerPhones, serverPhones, hasCloudPhones, cloudPhones]);
+
+  const [handledPhoneDeepLink, setHandledPhoneDeepLink] = useState(false);
+  useEffect(() => {
+    if (handledPhoneDeepLink || catalogPhones.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const phoneParam = params.get('phone');
+    if (phoneParam) {
+      const match = catalogPhones.find((p) => p.id === phoneParam);
+      if (match) {
+        setDetailPhone(match);
+        setHandledPhoneDeepLink(true);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+  }, [catalogPhones, handledPhoneDeepLink]);
 
   const adminPromosList = useMemo(() => {
     if (preferServerPromos && serverPromos) return serverPromos;
@@ -1123,6 +1159,52 @@ function StorefrontApp() {
         settings={settings}
         activePromos={activePromos}
       />
+
+      {/* Shared WhatsApp Inquiry Photo Viewer (?photo=...) */}
+      {(sharedPhotoLoading || sharedPhotoUrl) && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Customer Shared Phone Photo"
+        >
+          <div className="w-full max-w-lg bg-[#091632] border border-[#D4AF37]/40 rounded-2xl overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] text-[#D4AF37] font-medium">Garkuwa Phones Links</p>
+                <h2 className="font-display text-lg font-semibold text-white">
+                  Shared Phone Inquiry Picture
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSharedPhotoUrl(null);
+                  setSharedPhotoLoading(false);
+                  if (window.location.search) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                }}
+                aria-label="Close shared photo"
+                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 flex flex-col items-center justify-center bg-[#061024] min-h-[260px]">
+              {sharedPhotoLoading ? (
+                <p className="text-xs text-slate-300">Loading customer phone picture...</p>
+              ) : sharedPhotoUrl ? (
+                <img
+                  src={sharedPhotoUrl}
+                  alt="Customer phone inquiry picture"
+                  className="max-h-[65vh] w-auto rounded-xl border border-white/10 object-contain"
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

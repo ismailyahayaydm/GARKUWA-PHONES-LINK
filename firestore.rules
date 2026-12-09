@@ -105,6 +105,16 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
+    function isValidInquiryMedia(data) {
+      return data.keys().hasAll(['id', 'dataUrl', 'createdAt'])
+      && data.keys().hasOnly(['id', 'dataUrl', 'createdAt'])
+      && isValidId(data.id)
+      && data.id.matches('^inq_m_[a-zA-Z0-9_]+$')
+      && data.dataUrl is string && data.dataUrl.size() >= 30 && data.dataUrl.size() <= 350000
+      && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+      && data.createdAt is timestamp;
+    }
+
     function isValidSettings(data) {
       return data.keys().hasAll([
         'storeName', 'whatsappNumber', 'address', 'email', 'announcement', 'showPrices', 'updatedAt'
@@ -203,6 +213,17 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(mediaId)
         && isValidMedia(incoming())
+        && incoming().id == mediaId
+        && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(mediaId);
+    }
+
+    // Customer-attached inquiry photos (public create with strict image bounds; get by ID; admin-only list/delete)
+    match /inquiry_media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isAdmin();
+      allow create: if isValidId(mediaId)
+        && isValidInquiryMedia(incoming())
         && incoming().id == mediaId
         && incoming().createdAt == request.time;
       allow delete: if isAdmin() && isValidId(mediaId);

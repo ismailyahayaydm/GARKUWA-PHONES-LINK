@@ -6,6 +6,7 @@
 3. **Strict Schema & Bounds**: Every write validates exact keys (`hasAll` + `hasOnly`), types, string lengths, enum allowlists, color array bounds (`<= 6`), and server timestamps (`request.time`).
 4. **PII Isolation**: `/inquiries/{inquiryId}` contains customer name and address. Only admins may `get`, `list`, `update`, or `delete` inquiries. Public creation is strictly schema-validated and forced to `status == 'New'`.
 5. **Immutable Audit Fields**: `id` and `createdAt` cannot change after creation.
+6. **Customer Photo Validation**: `/inquiry_media/{mediaId}` restricts public creation to `inq_m_*` IDs and validated raster image data URLs (`<= 350KB`), allows single-doc `get` by ID only, and limits `list`/`delete` to admins.
 
 ## 2. Dirty Dozen Attack Payloads (Must Return PERMISSION_DENIED)
 1. Unauthenticated `create` on `/phones/p1` -> Denied (`!isAdmin()`).

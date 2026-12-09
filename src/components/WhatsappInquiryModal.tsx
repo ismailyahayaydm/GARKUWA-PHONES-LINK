@@ -7,12 +7,22 @@ import {
   ExternalLink,
   MessageCircle,
   PencilLine,
+  Share2,
   Smartphone,
+  Store,
   Trash2,
+  Truck,
   X,
 } from 'lucide-react';
 import { db } from '../lib/firebase';
-import { buildWhatsappInquiryUrl, compressImageFile } from '../lib/whatsapp';
+import {
+  DeliveryMethod,
+  buildWhatsappInquiryUrl,
+  buildWhatsappSummaryText,
+  compressImageFile,
+  fetchMediaDataUrl,
+  imageSourceToFile,
+} from '../lib/whatsapp';
 import { PhoneItem, PromotionItem, StoreSettings } from '../types';
 import { PhoneImage } from './PhoneImage';
 
@@ -44,6 +54,7 @@ export function WhatsappInquiryModal({
   activePromos,
 }: WhatsappInquiryModalProps) {
   const [customerName, setCustomerName] = useState('');
+  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>('Visit Shop to Collect');
   const [customerAddress, setCustomerAddress] = useState('');
   const [selectionMode, setSelectionMode] = useState<ModelSelectionMode>('catalog');
   const [chosenPhoneId, setChosenPhoneId] = useState<string>('');
@@ -55,10 +66,12 @@ export function WhatsappInquiryModal({
   // Optional customer-attached image
   const [attachmentDataUrl, setAttachmentDataUrl] = useState('');
   const [attachmentFileName, setAttachmentFileName] = useState('');
-  const [savedAttachmentUrl, setSavedAttachmentUrl] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [submittedUrl, setSubmittedUrl] = useState<string | null>(null);
+  const [readySummaryText, setReadySummaryText] = useState('');
+  const [shareImageFile, setShareImageFile] = useState<File | null>(null);
+  const [canNativeShareFile, setCanNativeShareFile] = useState(false);
   const [copied, setCopied] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -66,11 +79,13 @@ export function WhatsappInquiryModal({
     if (!isOpen) return;
 
     setSubmittedUrl(null);
+    setReadySummaryText('');
+    setShareImageFile(null);
+    setCanNativeShareFile(false);
     setFormError('');
     setCopied(false);
     setAttachmentDataUrl('');
     setAttachmentFileName('');
-    setSavedAttachmentUrl('');
 
     if (selectedPhone) {
       setSelectionMode('catalog');
@@ -111,6 +126,15 @@ export function WhatsappInquiryModal({
     return `${activeCatalogPhone.brand} ${activeCatalogPhone.name} (${activeCatalogPhone.storage}${colorSuffix}, Brand New Sealed)`;
   }, [selectionMode, customPhoneName, activeCatalogPhone, chosenColor]);
 
+  const resolvedPhoneDescription = useMemo(() => {
+    if (selectionMode === 'catalog' && activeCatalogPhone) {
+      const baseSpecs = `${activeCatalogPhone.storage} Storage, ${activeCatalogPhone.ram} RAM, ${activeCatalogPhone.battery} Battery`;
+      const desc = activeCatalogPhone.description?.trim();
+      return desc ? `${baseSpecs} — ${desc}` : baseSpecs;
+    }
+    return '';
+  }, [selectionMode, activeCatalogPhone]);
+
   if (!isOpen) return null;
 
   const handleSelectCatalogPhone = (phone: PhoneItem) => {
@@ -144,12 +168,21 @@ export function WhatsappInquiryModal({
     setFormError('');
 
     const nameTrim = customerName.trim().slice(0, 100);
-    const addrTrim = customerAddress.trim().slice(0, 250);
+    const rawAddr = customerAddress.trim().slice(0, 220);
+    const effectiveAddress =
+      rawAddr ||
+      (deliveryMethod === 'Visit Shop to Collect'
+        ? 'Collecting in person at Shop 13, Lukoro B Plaza, Farm Center Kano'
+        : '');
     const wantedTrim = resolvedPhoneWanted.trim().slice(0, 200);
     const qTrim = question.trim().slice(0, 500);
 
-    if (!nameTrim || !addrTrim) {
-      setFormError('Please fill in your full name and your address.');
+    if (!nameTrim) {
+      setFormError('Please enter your full name.');
+      return;
+    }
+    if (deliveryMethod === 'Waybill' && !effectiveAddress) {
+      setFormError('Please enter your waybill delivery destination and contact details.');
       return;
     }
     if (!wantedTrim) {
@@ -163,45 +196,84 @@ export function WhatsappInquiryModal({
 
     setSubmitting(true);
     const inquiryId = `inq_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const clientMediaId = `inq_m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-    let uploadedAttachmentPath = '';
-    try {
-      const serverRes = await fetch('/api/inquiries', {
+    // 1. Resolve Image URL (customer-uploaded photo OR selected catalog phone photo)
+    let resolvedPhotoUrl = '';
+    let firestoreMediaSaved = false;
+    let expressPhotoPath = '';
+
+    if (attachmentDataUrl) {
+      const [, serverResult] = await Promise.all([
+        setDoc(doc(db, 'inquiry_media', clientMediaId), {
+          id: clientMediaId,
+          dataUrl: attachmentDataUrl,
+          createdAt: serverTimestamp(),
+        })
+          .then(() => {
+            firestoreMediaSaved = true;
+          })
+          .catch(() => undefined),
+        fetch('/api/inquiries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerName: nameTrim,
+            customerAddress: `[${deliveryMethod}] ${effectiveAddress}`.slice(0, 250),
+            phoneWanted: wantedTrim,
+            question: qTrim,
+            attachmentDataUrl,
+          }),
+        })
+          .then(async (res) => {
+            if (!res.ok) return null;
+            return (await res.json()) as { inquiry?: { attachmentUrl?: string } };
+          })
+          .catch(() => null),
+      ]);
+
+      if (serverResult?.inquiry?.attachmentUrl) {
+        expressPhotoPath = serverResult.inquiry.attachmentUrl;
+      }
+
+      if (firestoreMediaSaved) {
+        resolvedPhotoUrl = `${window.location.origin}/?photo=${encodeURIComponent(clientMediaId)}`;
+      } else if (expressPhotoPath) {
+        resolvedPhotoUrl = `${window.location.origin}${expressPhotoPath}`;
+      }
+    } else {
+      await fetch('/api/inquiries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customerName: nameTrim,
-          customerAddress: addrTrim,
+          customerAddress: `[${deliveryMethod}] ${effectiveAddress}`.slice(0, 250),
           phoneWanted: wantedTrim,
           question: qTrim,
-          ...(attachmentDataUrl ? { attachmentDataUrl } : {}),
         }),
-      });
-      if (serverRes.ok) {
-        const data = (await serverRes.json()) as {
-          inquiry?: { attachmentUrl?: string };
-        };
-        if (data.inquiry?.attachmentUrl) {
-          uploadedAttachmentPath = data.inquiry.attachmentUrl;
+      }).catch(() => undefined);
+
+      if (selectionMode === 'catalog' && activeCatalogPhone) {
+        if (activeCatalogPhone.imageUrl) {
+          resolvedPhotoUrl = activeCatalogPhone.imageUrl.startsWith('http')
+            ? activeCatalogPhone.imageUrl
+            : `${window.location.origin}${activeCatalogPhone.imageUrl}`;
+        } else {
+          resolvedPhotoUrl = `${window.location.origin}/?phone=${encodeURIComponent(activeCatalogPhone.id)}`;
         }
       }
-    } catch {
-      // fallback silently so WhatsApp flow still completes
     }
 
-    const fullPublicPhotoUrl = uploadedAttachmentPath
-      ? `${window.location.origin}${uploadedAttachmentPath}`
-      : '';
-    setSavedAttachmentUrl(uploadedAttachmentPath);
-
-    // Sync inquiry record to Firestore using strict allowed schema fields
-    const firestoreQuestion = uploadedAttachmentPath
-      ? `${qTrim.slice(0, 440)} [Photo attached in store inbox]`
+    // 2. Sync inquiry record to Firestore with PhotoRef when customer attached a photo
+    const addressWithDelivery = `[${deliveryMethod}] ${effectiveAddress}`.slice(0, 250);
+    const firestoreQuestion = firestoreMediaSaved
+      ? `${qTrim.slice(0, 440)} [PhotoRef:${clientMediaId}]`
       : qTrim;
+
     await setDoc(doc(db, 'inquiries', inquiryId), {
       id: inquiryId,
       customerName: nameTrim,
-      customerAddress: addrTrim,
+      customerAddress: addressWithDelivery,
       phoneWanted: wantedTrim,
       question: firestoreQuestion,
       status: 'New',
@@ -209,25 +281,83 @@ export function WhatsappInquiryModal({
       updatedAt: serverTimestamp(),
     }).catch(() => undefined);
 
-    setSubmitting(false);
+    // 3. Prepare native Share File (so mobile WhatsApp can attach the actual image + description)
+    let fileSource = attachmentDataUrl;
+    if (!fileSource && selectionMode === 'catalog' && activeCatalogPhone) {
+      if (activeCatalogPhone.mediaId) {
+        const fetched = await fetchMediaDataUrl(activeCatalogPhone.mediaId);
+        if (fetched) fileSource = fetched;
+      } else if (activeCatalogPhone.imageUrl) {
+        fileSource = activeCatalogPhone.imageUrl;
+      }
+    }
+
+    if (fileSource) {
+      const safeName = (activeCatalogPhone?.name || customPhoneName || 'garkuwa-phone')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .slice(0, 40);
+      const file = await imageSourceToFile(fileSource, `${safeName || 'phone'}.jpg`);
+      if (file) {
+        setShareImageFile(file);
+        try {
+          if (
+            typeof navigator !== 'undefined' &&
+            typeof navigator.canShare === 'function' &&
+            navigator.canShare({ files: [file] })
+          ) {
+            setCanNativeShareFile(true);
+          }
+        } catch {
+          setCanNativeShareFile(false);
+        }
+      }
+    }
+
+    const summary = buildWhatsappSummaryText({
+      customerName: nameTrim,
+      deliveryMethod,
+      customerAddress: effectiveAddress,
+      phoneWanted: wantedTrim,
+      phoneDescription: resolvedPhoneDescription || undefined,
+      question: qTrim,
+      promoCode,
+      phoneImageUrl: resolvedPhotoUrl || undefined,
+    });
 
     const url = buildWhatsappInquiryUrl({
       whatsappNumber: settings.whatsappNumber,
       customerName: nameTrim,
-      customerAddress: addrTrim,
+      deliveryMethod,
+      customerAddress: effectiveAddress,
       phoneWanted: wantedTrim,
+      phoneDescription: resolvedPhoneDescription || undefined,
       question: qTrim,
       promoCode,
-      attachmentUrl: fullPublicPhotoUrl || undefined,
+      phoneImageUrl: resolvedPhotoUrl || undefined,
     });
+
+    setReadySummaryText(summary);
     setSubmittedUrl(url);
+    setSubmitting(false);
   };
 
-  const summaryText = `Name: ${customerName}\nAddress: ${customerAddress}\nPhone Model: ${resolvedPhoneWanted}${promoCode ? `\nPromo Code: ${promoCode}` : ''}${savedAttachmentUrl ? '\nPhoto: Attached to store inquiry' : ''}\nQuestion: ${question}`;
+  const handleNativeShareWithPhoto = async () => {
+    if (!shareImageFile || typeof navigator.share !== 'function') return;
+    try {
+      await navigator.share({
+        title: `Garkuwa Phones Links — ${resolvedPhoneWanted}`,
+        text: readySummaryText,
+        files: [shareImageFile],
+      });
+    } catch {
+      // User dismissed share sheet; fallback button remains ready
+    }
+  };
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(summaryText);
+      await navigator.clipboard.writeText(readySummaryText);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -264,7 +394,7 @@ export function WhatsappInquiryModal({
 
         <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
           {submittedUrl ? (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div className="p-4 rounded-xl bg-[#0F234B] border border-[#D4AF37]/35 flex items-start gap-3.5">
                 {(attachmentDataUrl || (selectionMode === 'catalog' && activeCatalogPhone)) && (
                   <div className="w-16 h-16 rounded-lg overflow-hidden bg-[#061024] border border-white/15 shrink-0">
@@ -287,44 +417,51 @@ export function WhatsappInquiryModal({
                 )}
                 <div>
                   <p className="text-sm font-semibold text-[#F5D061] mb-1">
-                    Your price check message is ready
+                    Your price check & phone photo are ready
                   </p>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Tap the WhatsApp button below to send your request directly to Garkuwa Phones Links ({settings.whatsappNumber}) and continue your conversation with the owner.
+                    Your full description, {deliveryMethod.toLowerCase()} choice, and phone photo link are included below. Send directly to Garkuwa Phones Links ({settings.whatsappNumber}).
                   </p>
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#061024] border border-white/10 text-xs text-slate-200 whitespace-pre-line font-mono-num leading-relaxed">
-                {summaryText}
+              <div className="p-4 rounded-xl bg-[#061024] border border-white/10 text-xs text-slate-200 whitespace-pre-line font-mono-num leading-relaxed break-words">
+                {readySummaryText}
               </div>
 
-              {attachmentDataUrl && (
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  Your attached photo has been saved to our store inbox with a direct link inside the message. You can also send the photo directly inside WhatsApp chat once it opens.
-                </p>
-              )}
+              <div className="flex flex-col gap-2.5">
+                {canNativeShareFile && shareImageFile && (
+                  <button
+                    type="button"
+                    onClick={handleNativeShareWithPhoto}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#D4AF37] text-[#061024] text-sm font-bold hover:bg-[#E5C158] transition-colors"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    Send Phone Photo + Description to WhatsApp
+                  </button>
+                )}
 
-              <div className="flex flex-col sm:flex-row gap-3">
-                <a
-                  href={submittedUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#25D366] text-[#04120A] text-sm font-bold hover:bg-[#2BE070] transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  Continue on WhatsApp
-                  <ExternalLink className="w-4 h-4" />
-                </a>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <a
+                    href={submittedUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#25D366] text-[#04120A] text-sm font-bold hover:bg-[#2BE070] transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    Continue on WhatsApp
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
 
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0E2046] border border-white/15 text-sm font-medium text-white hover:bg-[#173066] transition-colors"
-                >
-                  {copied ? <Check className="w-4 h-4 text-[#F5D061]" /> : <Copy className="w-4 h-4" />}
-                  {copied ? 'Copied' : 'Copy Text'}
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0E2046] border border-white/15 text-sm font-medium text-white hover:bg-[#173066] transition-colors"
+                  >
+                    {copied ? <Check className="w-4 h-4 text-[#F5D061]" /> : <Copy className="w-4 h-4" />}
+                    {copied ? 'Copied' : 'Copy Text'}
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -335,33 +472,89 @@ export function WhatsappInquiryModal({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                    Your Full Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={100}
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="e.g. Ibrahim Musa"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#D4AF37]"
-                  />
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Your Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="e.g. Ibrahim Musa"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
+              {/* Delivery / Collection Option */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-300">
+                  Collection / Delivery Option
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMethod('Visit Shop to Collect')}
+                    className={`p-3 rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
+                      deliveryMethod === 'Visit Shop to Collect'
+                        ? 'bg-[#0F234B] border-[#D4AF37] text-white'
+                        : 'bg-[#061024] border-white/15 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <Store
+                      className={`w-4 h-4 mt-0.5 shrink-0 ${
+                        deliveryMethod === 'Visit Shop to Collect' ? 'text-[#D4AF37]' : 'text-slate-400'
+                      }`}
+                    />
+                    <div>
+                      <div className="text-xs font-semibold">Visit Shop to Collect</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Shop 13, Lukoro B Plaza, Farm Center Kano
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMethod('Waybill')}
+                    className={`p-3 rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
+                      deliveryMethod === 'Waybill'
+                        ? 'bg-[#0F234B] border-[#D4AF37] text-white'
+                        : 'bg-[#061024] border-white/15 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    <Truck
+                      className={`w-4 h-4 mt-0.5 shrink-0 ${
+                        deliveryMethod === 'Waybill' ? 'text-[#D4AF37]' : 'text-slate-400'
+                      }`}
+                    />
+                    <div>
+                      <div className="text-xs font-semibold">Waybill Delivery</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Send via waybill to your city or Kano park
+                      </div>
+                    </div>
+                  </button>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                    Your Address (Delivery or Kano Pickup)
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5 mt-2">
+                    {deliveryMethod === 'Visit Shop to Collect'
+                      ? 'Your Area / Pickup Note (Optional)'
+                      : 'Waybill Destination / Delivery Address & Phone'}
                   </label>
                   <input
                     type="text"
-                    required
-                    maxLength={250}
+                    required={deliveryMethod === 'Waybill'}
+                    maxLength={220}
                     value={customerAddress}
                     onChange={(e) => setCustomerAddress(e.target.value)}
-                    placeholder="e.g. Fagge, Kano State"
+                    placeholder={
+                      deliveryMethod === 'Visit Shop to Collect'
+                        ? 'e.g. Coming from Fagge today at 2 PM (optional)'
+                        : 'e.g. Abuja Utako Park or Tarauni Kano · 080...'
+                    }
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#061024] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
@@ -405,7 +598,6 @@ export function WhatsappInquiryModal({
 
                 {selectionMode === 'catalog' && activeCatalogPhone ? (
                   <div className="space-y-3">
-                    {/* Dropdown Selector */}
                     <select
                       aria-label="Choose available phone model"
                       value={activeCatalogPhone.id}
@@ -430,7 +622,6 @@ export function WhatsappInquiryModal({
                       </option>
                     </select>
 
-                    {/* Visual Selected Model Card with Real Photo */}
                     <div className="p-3.5 rounded-xl bg-[#061024] border border-[#D4AF37]/30 flex items-center gap-3.5">
                       <div className="w-20 h-20 rounded-xl overflow-hidden bg-[#0A1734] border border-white/10 shrink-0">
                         <PhoneImage
@@ -448,6 +639,9 @@ export function WhatsappInquiryModal({
                         <div className="text-sm font-semibold text-white truncate">
                           {activeCatalogPhone.name}
                         </div>
+                        <p className="text-[11px] text-slate-400 line-clamp-2">
+                          {activeCatalogPhone.description}
+                        </p>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {activeCatalogPhone.colors.map((c) => (
                             <button
@@ -467,7 +661,6 @@ export function WhatsappInquiryModal({
                       </div>
                     </div>
 
-                    {/* Visual Thumbnail Strip for Quick Model Switching */}
                     <div className="flex items-center gap-2 overflow-x-auto pb-1">
                       {phones.map((p) => {
                         const isSelected = p.id === activeCatalogPhone.id;
@@ -564,7 +757,7 @@ export function WhatsappInquiryModal({
                         {attachmentFileName || 'Phone picture attached'}
                       </p>
                       <p className="text-[11px] text-slate-400 mt-0.5">
-                        Ready to send with your price check inquiry.
+                        Carried with your inquiry to WhatsApp & saved to our store inbox.
                       </p>
                     </div>
                   </div>
@@ -631,7 +824,7 @@ export function WhatsappInquiryModal({
                 className="w-full py-3 px-5 rounded-xl bg-[#D4AF37] text-[#061024] text-sm font-bold hover:bg-[#E5C158] transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 <MessageCircle className="w-4 h-4" />
-                {submitting ? 'Preparing WhatsApp Chat...' : 'Check Price & Continue on WhatsApp'}
+                {submitting ? 'Preparing Photo & WhatsApp Chat...' : 'Check Price & Continue on WhatsApp'}
               </button>
             </form>
           )}

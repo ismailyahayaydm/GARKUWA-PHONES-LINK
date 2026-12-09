@@ -143,7 +143,7 @@ export function BagDrawer({
               <span className="text-[#F5D061] font-medium">Confirmed directly on WhatsApp</span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Pickup at {settings.address} or Kano doorstep delivery.
+              Visit {settings.address} to collect, or request Waybill delivery.
             </p>
             <button
               type="button"
